@@ -101,11 +101,11 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "list_intrusions_and_alerts", kind: "read", shape: { includeAcknowledged: z.boolean().default(false), limit },
-    description: "Alerts raised by HomeLab, threats grouped by category and device, and recent IDS, firewall, Wi-Fi and WAN events. If networkEventsIncomplete is present, the gateway's events could not be read, so an empty list does not mean there were none.",
+    description: "Alerts raised by HomeLab, threats grouped by category and device, and recent IDS, firewall, Wi-Fi and WAN events. unidentifiedExample is what the gateway sent for one threat HomeLab could not sort. If networkEventsIncomplete is present, the gateway's events could not be read, so an empty list does not mean there were none.",
     async run(a) {
       const s = await getSnapshot();
       const alerts = await db.alert.findMany({ where: a.includeAcknowledged ? {} : { ackAt: null }, orderBy: { createdAt: "desc" }, take: a.limit });
-      return { alerts: alerts.map((x) => ({ at: x.createdAt, event: x.event, severity: x.severity, title: x.title, body: x.body, acknowledged: !!x.ackAt })), threats: groupThreats(s.events).slice(0, a.limit).map((t) => ({ ...t, id: undefined, category: THREATS[t.category].label, others: t.others.slice(0, 10), otherCount: t.others.length })), networkEvents: s.events.slice(0, a.limit).map((e) => ({ ...e, details: undefined })), ...(s.eventErrors.length ? { networkEventsIncomplete: s.eventErrors } : {}) };
+      return { alerts: alerts.map((x) => ({ at: x.createdAt, event: x.event, severity: x.severity, title: x.title, body: x.body, acknowledged: !!x.ackAt })), threats: groupThreats(s.events).slice(0, a.limit).map((t) => ({ ...t, id: undefined, category: THREATS[t.category].label, others: t.others.slice(0, 10), otherCount: t.others.length })), unidentifiedExample: s.events.find((e) => e.details)?.details, networkEvents: s.events.slice(0, a.limit).map((e) => ({ ...e, details: undefined })), ...(s.eventErrors.length ? { networkEventsIncomplete: s.eventErrors } : {}) };
     },
   },
   {

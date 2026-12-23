@@ -22,6 +22,18 @@ export default function SecurityPage() {
   const names = new Map(s.clients.map((c) => [c.mac, c.name]));
   return (
     <Page title="Security">
+      <Card title="Threats by category" flush>
+        <Table head={["Category", "Device", "Other side", "Events", "Last seen", "Result"]} empty={!threats.length && (s.eventErrors.length ? "Nothing to show, because the events couldn't be read." : "No threats in the gateway's recent events.")}>
+          {threats.map((t) => (
+            <tr key={t.id}>
+              <td className="min-w-56 !whitespace-normal"><Badge tone={severityTone[t.severity]}>{THREATS[t.category].label}</Badge><span className="mt-1 block text-xs text-muted">{THREATS[t.category].hint}</span></td>
+              <td className="font-medium">{t.device || "Your network"}</td>
+              <td className="!whitespace-normal"><span className="text-muted">{t.outgoing ? "To" : "From"}</span> {listSome(t.others) || "unknown"}</td>
+              <td className="tabular-nums">{t.count}</td><td className="tabular-nums">{fmtTime(t.lastAt, timezone)}</td><td>{t.action}</td>
+            </tr>
+          ))}
+        </Table>
+      </Card>
       <Card title="Alerts" flush action={<div className="flex gap-2">
         {alerts?.some((a) => a.ackAt) && <Button aria-pressed={showAcked} onClick={() => setShowAcked(!showAcked)}>{showAcked ? "Hide acknowledged" : "Show acknowledged"}</Button>}
         {canOperate && s.openAlerts.length > 0 && <Button onClick={() => ack("all")}>Acknowledge all</Button>}
@@ -31,18 +43,6 @@ export default function SecurityPage() {
             <tr key={a.id} className={a.ackAt ? "text-muted" : ""}>
               <td className="tabular-nums">{fmtTime(a.createdAt, timezone)}</td><td><Badge tone={severityTone[a.severity]}>{a.severity}</Badge></td><td className="font-medium">{a.title}</td><td className="!whitespace-normal">{a.body}</td>
               <td className="text-right">{a.ackAt ? `By ${a.ackBy}` : canOperate && <Button onClick={() => ack(a.id)}>Acknowledge</Button>}</td>
-            </tr>
-          ))}
-        </Table>
-      </Card>
-      <Card title="Threats by category" flush>
-        <Table head={["Category", "Device", "Other side", "Events", "Last seen", "Result"]} empty={!threats.length && (s.eventErrors.length ? "Nothing to show, because the events couldn't be read." : "No threats in the gateway's recent events.")}>
-          {threats.map((t) => (
-            <tr key={t.id}>
-              <td className="min-w-56 !whitespace-normal"><Badge tone={severityTone[t.severity]}>{THREATS[t.category].label}</Badge><span className="mt-1 block text-xs text-muted">{THREATS[t.category].hint}</span></td>
-              <td className="font-medium">{t.device || "Your network"}</td>
-              <td className="!whitespace-normal"><span className="text-muted">{t.outgoing ? "To" : "From"}</span> {listSome(t.others) || "unknown"}</td>
-              <td className="tabular-nums">{t.count}</td><td className="tabular-nums">{fmtTime(t.lastAt, timezone)}</td><td>{t.action}</td>
             </tr>
           ))}
         </Table>

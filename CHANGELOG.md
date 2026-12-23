@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. HomeLab shows its version and this list in Settings > General.
 
+## 0.4.1 - 2026-12-23
+
+- Threats by category is at the top of the Security page, so a long list of alerts can't push it out of sight.
+- The AI tools can see what UniFi sent for a threat that couldn't be identified.
+
 ## 0.4.0 - 2026-12-23
 
 - Threats are sorted into categories, such as malware, scanning and file sharing, and grouped by device on the Security page.
