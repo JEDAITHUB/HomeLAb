@@ -224,7 +224,7 @@ try {
       "/proxy/network/api/s/default/stat/sta": { data: [{ mac: "aa:00:00:00:00:09", hostname: "pc", ip: "10.0.0.50", is_wired: true, sw_mac: "aa:00:00:00:00:02", sw_port: 5, last_seen: 1 }] },
       "/proxy/network/api/s/default/stat/health": { data: [{ subsystem: "wan", wan_ip: "203.0.113.2", isp_name: "ISP" }, { subsystem: "www", status: "ok", latency: 9, "rx_bytes-r": 1000 }] },
       "/proxy/network/api/s/default/rest/networkconf": { data: [{ _id: "1", name: "LAN", purpose: "corporate", ip_subnet: "10.0.0.1/24" }] },
-      "/proxy/network/api/s/default/stat/alarm": { data: [] },
+      "/proxy/network/api/s/default/stat/alarm": { data: [{ _id: "a1", key: "EVT_SW_Lost_Contact", time: Date.now(), msg: "SW was disconnected" }] },
       "/api2/json/cluster/resources": { data: [{ type: "node", node: "pve", status: "online", cpu: 0.5, maxcpu: 4, mem: 1, maxmem: 2 }, { type: "qemu", vmid: 100, name: "vm1", node: "pve", status: "running", maxmem: 1 }] },
       "/api2/json/cluster/tasks": { data: [] }, "/api2/json/nodes/pve/status": { data: { loadavg: ["0.1"], pveversion: "pve-manager/9.0.1/x" } }, "/api2/json/nodes/pve/disks/zfs": { data: [] },
       "/api2/json/nodes/pve/apt/update": { data: [{ Package: "curl", OldVersion: "1", Version: "2", Origin: "Debian" }] },
@@ -234,6 +234,7 @@ try {
     };
     const fake = http.createServer((q, res) => {
       const u = q.url.split("?")[0]; if (q.method === "POST") { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { posts.push(`${u} ${b}`); res.end("{}"); }); return; }
+      if (q.headers["x-api-key"] === "wrong") { res.statusCode = 401; res.end("{}"); return; }
       res.statusCode = u in json ? 200 : 404; res.setHeader("content-type", "application/json"); res.end(JSON.stringify(json[u] ?? {}));
     });
     await new Promise((ok) => fake.listen(0, "127.0.0.1", ok));
@@ -242,9 +243,21 @@ try {
     const moved = (await admin.call("GET", "/api/integrations")).body.find((i) => i.type === "unifi");
     assert.equal(moved.secret, undefined);
     assert.equal((await admin.call("POST", "/api/integrations", { ...moved, url: "http://127.0.0.1:1", secret: undefined, testOnly: true })).status, 400);
+    assert.ok(moved.lastSyncAt && !moved.lastError, "saving in demo mode checks the connection");
+    const refused = await admin.call("POST", "/api/integrations", { ...moved, secret: "wrong", testOnly: true });
+    assert.equal(refused.status, 502);
+    assert.match(refused.body.error, /Site Manager.*HTTP 401/);
     const { general } = (await admin.call("GET", "/api/settings")).body;
     assert.equal((await admin.call("PUT", "/api/settings", { general: { ...general, demoMode: false } })).status, 200);
     const s = await snap();
+    assert.deepEqual(s.events.map((e) => `${e.kind} ${e.action}`), ["system info"]);
+    assert.deepEqual(s.eventErrors, []);
+    delete json["/proxy/network/api/s/default/stat/alarm"];
+    assert.equal((await act("sync", {})).status, 200);
+    const broken = await snap();
+    assert.equal(broken.events.length, 0);
+    assert.match(broken.eventErrors[0], /HTTP 404/);
+    assert.equal(broken.clients.length, 1);
     assert.deepEqual((await admin.call("GET", "/api/integrations")).body.map((i) => i.lastError), [null, null, null, null]);
     assert.equal(s.source, "live");
     assert.equal(s.gateway.ip, "10.0.0.1");

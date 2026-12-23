@@ -177,7 +177,7 @@ export interface DnsEvent {
 export interface SecurityEvent {
   id: string;
   at: string;
-  kind: "firewall" | "ids" | "wan" | "wifi";
+  kind: "firewall" | "ids" | "wan" | "wifi" | "system";
   severity: Severity;
   message: string;
   source: string;
@@ -214,6 +214,7 @@ export interface Snapshot {
   dns: DnsEvent[];
   blockedDomains: string[];
   events: SecurityEvent[];
+  eventErrors: string[]; // why gateway events may be missing
   apps: AppUsage[];
 }
 

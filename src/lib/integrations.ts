@@ -15,6 +15,35 @@ export interface Conn {
 }
 export type Part = Partial<Omit<Snapshot, "source" | "at">>;
 
+const REFUSED: Record<string, string> = {
+  unifi: "UniFi didn't accept the API key or the Site ID. Create the key on the gateway itself, not in Site Manager (unifi.ui.com), and use the Site ID \"default\" unless you have several sites",
+  proxmox: "Proxmox refused the token. Check the Token ID (such as homelab@pve!dashboard), the secret, and the role given to that user",
+  docker: "The socket proxy doesn't allow this request. Check which sections it has turned on",
+  adguard: "AdGuard Home refused the username or password",
+  pihole: "Pi-hole refused the app password",
+};
+/** Says what went wrong and what to do about it. The code stays at the end for searching. */
+export function explainError(type: string, e: { code?: string; status?: number; path?: string }): string {
+  const { code = "", status, path = "" } = e;
+  if (status) {
+    const text = status === 401 || status === 403 ? REFUSED[type] ?? "Access was refused"
+      : status < 400 ? "The address redirects somewhere else. Check http or https, and the port"
+      : status === 404 ? "This address doesn't offer what HomeLab asked for. Check the address, or the version may not be supported"
+      : status === 429 ? "Too many attempts. Wait a few minutes and try again"
+      : status >= 500 ? "The device reported a problem of its own" : "The request was refused";
+    return `${text}. (HTTP ${status} from ${path})`;
+  }
+  const text = /SELF_SIGNED|UNABLE_TO_(VERIFY|GET_ISSUER)/.test(code) ? "The certificate is self-signed. If this is your own device, turn off \"Verify the TLS certificate\""
+    : code === "ERR_TLS_CERT_ALTNAME_INVALID" ? "The certificate belongs to a different name. Use that name as the address, or turn off \"Verify the TLS certificate\" if this is your own device"
+    : code === "CERT_HAS_EXPIRED" ? "The certificate has expired. Renew it, or turn off \"Verify the TLS certificate\" if this is your own device"
+    : /WRONG_VERSION_NUMBER|PACKET_LENGTH/.test(code) ? "This port doesn't use https. Try http:// instead"
+    : code === "ECONNREFUSED" ? "Nothing is listening there. Check the address and port"
+    : /ENOTFOUND|EAI_AGAIN/.test(code) ? "That name can't be found. Check the spelling, or use the IP address"
+    : /TIMEDOUT|TIMEOUT|EHOSTUNREACH|ENETUNREACH/i.test(code) ? "No answer. Check the address, and that a firewall or VLAN rule isn't blocking HomeLab"
+    : /ECONNRESET|UND_ERR_SOCKET/.test(code) ? "The connection was dropped. Check http or https, and the port" : "The connection failed";
+  return `${text}. (${code || "unknown error"})`;
+}
+
 const insecure = new Agent({ connect: { rejectUnauthorized: false } });
 
 async function request(conn: Conn, path: string, init: RequestInit = {}) {
@@ -27,9 +56,9 @@ async function request(conn: Conn, path: string, init: RequestInit = {}) {
     });
   } catch (e) {
     const err = e as Error & { cause?: { code?: string } };
-    throw new Error(`${conn.name}: ${err.cause?.code ?? err.message}`);
+    throw new Error(`${conn.name}: ${explainError(conn.type, { code: err.cause?.code ?? (err.name === "TimeoutError" ? "TIMEOUT" : err.message) })}`);
   }
-  if (res.status >= 300) throw new Error(`${conn.name}: HTTP ${res.status} from ${path.split("?")[0]}`);
+  if (res.status >= 300) throw new Error(`${conn.name}: ${explainError(conn.type, { status: res.status, path: path.split("?")[0] })}`);
   return res;
 }
 const getJson = async (c: Conn, p: string, init?: RequestInit): Promise<J> => (await request(c, p, init)).json();
@@ -47,11 +76,20 @@ const uf = (conn: Conn) => {
 };
 const bandOf = (radio: string): WifiBand["band"] => (radio === "ng" ? "2.4" : radio === "6e" ? "6" : "5");
 
+/** UniFi alarm keys look like EVT_IPS_IpsAlert or EVT_AP_Lost_Contact. */
+export function alarmKind(key: string): SecurityEvent["kind"] {
+  if (/(^|_)(IPS|IDS)(_|$)|THREAT/i.test(key)) return "ids";
+  if (/FIREWALL/i.test(key)) return "firewall";
+  if (/WAN/i.test(key)) return "wan";
+  if (/^EVT_(AP|WU|WG)_/i.test(key)) return "wifi";
+  return "system";
+}
+
 async function unifiCollect(conn: Conn): Promise<Part> {
-  const api = uf(conn);
+  const api = uf(conn), eventErrors: string[] = [];
   const [rawDevices, stas, health, networks, alarms] = await Promise.all([
     api.get("stat/device"), api.get("stat/sta"), api.get("stat/health"), api.get("rest/networkconf"),
-    api.get("stat/alarm?_limit=100").catch(() => [] as J[]),
+    api.get("stat/alarm?_limit=100").catch((e: Error) => { eventErrors.push(e.message); return [] as J[]; }),
   ]);
   const idByMac = new Map<string, string>(rawDevices.map((d) => [d.mac, `u-${d.mac}`]));
   const vlanOf = new Map<string, number>(networks.map((n) => [n._id, num(n.vlan, 1)]));
@@ -135,11 +173,15 @@ async function unifiCollect(conn: Conn): Promise<Part> {
   const wanPort = gw && (gw.ports.find((p) => p.id === `p${gwRaw?.wan1?.port_idx}`) ?? gw.ports.at(-1));
   if (gw && wanPort) cables.push(cable("inet", "wan", gw.id, wanPort.id, { media: "fiber", speed: wanPort.speed, up: www.status === "ok", health: www.status === "ok" ? "ok" : "down", downBps: num(www["rx_bytes-r"]) * 8, upBps: num(www["tx_bytes-r"]) * 8 }));
 
-  const events: SecurityEvent[] = alarms.map((a) => ({
-    id: String(a._id), at: new Date(num(a.time)).toISOString(), kind: String(a.key ?? "").includes("IPS") ? "ids" as const : "firewall" as const,
-    severity: num(a.inner_alert_severity, 3) <= 1 ? "critical" as const : "warning" as const, message: a.msg ?? a.key ?? "Event",
-    source: a.src_ip ?? "", destination: a.dest_ip ?? "", action: a.inner_alert_action === "blocked" ? "blocked" as const : "detected" as const,
-  }));
+  const events: SecurityEvent[] = alarms.map((a) => {
+    const kind = alarmKind(String(a.key ?? ""));
+    return {
+      id: String(a._id), at: new Date(num(a.time)).toISOString(), kind,
+      severity: num(a.inner_alert_severity, 3) <= 1 ? "critical" as const : "warning" as const, message: a.msg ?? a.key ?? "Event",
+      source: a.src_ip ?? "", destination: a.dest_ip ?? "",
+      action: a.inner_alert_action === "blocked" ? "blocked" as const : kind === "ids" || kind === "firewall" ? "detected" as const : "info" as const,
+    };
+  });
   const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
   return {
     gateway: { name: gw?.name ?? conn.name, model: gw?.model ?? "", ip: gwRaw?.lan_ip ?? gw?.ip ?? "", wanIp: wan.wan_ip ?? "", uptimeS: num(gwRaw?.uptime) },
@@ -148,7 +190,7 @@ async function unifiCollect(conn: Conn): Promise<Part> {
       lossPct: num(www.drops), connections: num(gwRaw?.["system-stats"]?.conntrack ?? clients.length),
       speedTest: www.speedtest_lastrun ? { at: new Date(num(www.speedtest_lastrun) * 1000).toISOString(), downMbps: num(www.xput_down), upMbps: num(www.xput_up), pingMs: num(www.speedtest_ping) } : null,
     },
-    devices, cables, clients, vlans, events, updates,
+    devices, cables, clients, vlans, events, eventErrors, updates,
     wifi: (["2.4", "5", "6"] as const).map((band) => {
       const w = wifi.get(band);
       return { band, clients: clients.filter((c) => c.band === band).length, quality: w ? Math.round(avg(w.sat)) : 0, channels: w ? [...w.ch].join(", ") : "", utilization: w ? Math.round(avg(w.util)) : 0 };

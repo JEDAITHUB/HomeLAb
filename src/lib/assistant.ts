@@ -185,7 +185,8 @@ async function offline(q: string, call: Call): Promise<string> {
   if (/\b(alert|intrusion|attack|threat|scan)s?\b/.test(t)) {
     const r = await call("list_intrusions_and_alerts", {});
     const a: { severity: string; title: string }[] = JSON.parse(r.text).alerts;
-    return a.length ? `${a.length} open alert(s):\n${a.map((x) => `- ${x.severity}: ${x.title}`).join("\n")}` : "There are no open alerts.";
+    const missing = s.eventErrors.length ? "\n\nThe gateway's own events couldn't be read, so something may be missing." : "";
+    return (a.length ? `${a.length} open alert(s):\n${a.map((x) => `- ${x.severity}: ${x.title}`).join("\n")}` : "There are no open alerts.") + missing;
   }
   const notes = await searchMemory(q, 3);
   const head = "No AI provider is set up yet, so I can only answer a few kinds of question: ports, new devices, updates, alerts, and restart or block requests. Add one in Settings > AI.";

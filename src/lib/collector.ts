@@ -40,7 +40,7 @@ const EMPTY: Omit<Snapshot, "source" | "at"> = {
   gateway: { name: "", model: "", ip: "", wanIp: "", uptimeS: 0 },
   internet: { online: false, isp: "", downBps: 0, upBps: 0, latencyMs: 0, lossPct: 0, connections: 0, speedTest: null },
   devices: [], cables: [], clients: [], vlans: [], wifi: [], nodes: [], guests: [], dockerHosts: [], containers: [], updates: [], dns: [],
-  blockedDomains: [], events: [], apps: [],
+  blockedDomains: [], events: [], eventErrors: [], apps: [],
 };
 
 function merge(parts: Iterable<Part>): Snapshot {
@@ -75,7 +75,9 @@ async function pollLive() {
       await db.integration.updateMany({ where: { id: c.id }, data: { lastSyncAt: new Date(), lastError: null } });
     } catch (e) {
       // Keep the last good data for display; the settings page shows the error.
-      await db.integration.updateMany({ where: { id: c.id }, data: { lastError: (e as Error).message.slice(0, 300) } });
+      const lastError = (e as Error).message.slice(0, 400);
+      if (c.type === "unifi") S.parts.set(c.id, { ...S.parts.get(c.id), eventErrors: [lastError] });
+      await db.integration.updateMany({ where: { id: c.id }, data: { lastError } });
     }
   }));
   return merge(S.parts.values());
@@ -146,7 +148,7 @@ async function detect(s: Snapshot) {
   }
   // --- IDS / Wi-Fi events ---
   for (const e of s.events) {
-    if ((e.kind === "ids" || e.kind === "wifi") && Date.now() - Date.parse(e.at) < 3_600_000 && !(await db.alert.findFirst({ where: { dedupeKey: `ev:${e.id}` } }))) {
+    if ((e.kind === "ids" || (e.kind === "wifi" && e.action !== "info")) && Date.now() - Date.parse(e.at) < 3_600_000 && !(await db.alert.findFirst({ where: { dedupeKey: `ev:${e.id}` } }))) {
       await raiseAlert("intrusion", e.severity, e.message, `From ${e.source} to ${e.destination || "unknown"} (${e.action}).`, `ev:${e.id}`);
     }
   }

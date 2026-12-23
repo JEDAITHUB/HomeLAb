@@ -353,7 +353,7 @@ export class DemoLab {
         { id: "dvm", name: "docker-vm", address: "192.168.10.30", online: onlineGuest.has("g100"), version: "28.1", images: 14, volumes: 11 },
         { id: "mini", name: "mini-docker", address: "192.168.10.31", online: this.dev("mini").online, version: "28.1", images: 9, volumes: 6 },
       ],
-      updates: this.updates, dns: this.dns, blockedDomains: [...this.blockedDomains], events: this.events, apps,
+      updates: this.updates, dns: this.dns, blockedDomains: [...this.blockedDomains], events: this.events, eventErrors: [], apps,
     });
   }
 

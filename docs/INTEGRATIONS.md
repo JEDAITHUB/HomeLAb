@@ -1,6 +1,6 @@
 # Integrations
 
-Add these in **Settings > Integrations**, press **Test connection**, then **Save**. When you're done, turn off **Demo data** in Settings > General so HomeLab reads your equipment.
+Add these in **Settings > Integrations**, press **Test connection**, then **Save**. Once one works, HomeLab offers to switch from demo data to your real network. You can also turn off **Demo data** in Settings > General.
 
 Credentials are encrypted before they are stored and never shown again. Give HomeLab its own accounts with only the access described here. Menu names can differ between vendor versions.
 
@@ -8,9 +8,11 @@ Credentials are encrypted before they are stored and never shown again. Give Hom
 
 HomeLab uses an API key against a UniFi OS console, such as a Dream Machine or Cloud Gateway. Self-hosted controllers without UniFi OS aren't supported.
 
-1. In UniFi Network, open **Settings > Control Plane > Integrations** and create an API key.
+1. Open your gateway directly at `https://<gateway-ip>`, not through unifi.ui.com. In UniFi Network, go to **Settings > Control Plane > Integrations** and create an API key. Keys made in Site Manager don't work here.
 2. Address: `https://<gateway-ip>`. Site ID: `default`, unless you have several sites.
 3. The console normally has a self-signed certificate, so turn off **Verify the TLS certificate** unless you installed your own.
+
+The Security page shows UniFi's alarm list, not every connection the firewall blocks. If the list can't be read, the page says so.
 
 The key has the rights of the account that made it. HomeLab uses it to read devices, clients and alarms, and to block clients, cycle PoE and start a speed test when someone asks.
 

@@ -28,7 +28,7 @@ export function SettingsView() {
   return (
     <Page title="Settings">
       <Segmented label="Section" value={tab} onChange={setTab} options={TABS} />
-      {!data ? <Loading error={error} /> : tab === "general" ? <GeneralTab d={data} /> : tab === "integrations" ? <IntegrationsTab /> : tab === "ai" ? <AiTab key={data.ai.provider} d={data} /> : tab === "mcp" ? <McpTab d={data} /> : tab === "notifications" ? <NotificationsTab d={data} /> : tab === "users" ? <UsersTab /> : <AuditTab />}
+      {!data ? <Loading error={error} /> : tab === "general" ? <GeneralTab d={data} /> : tab === "integrations" ? <IntegrationsTab d={data} /> : tab === "ai" ? <AiTab key={data.ai.provider} d={data} /> : tab === "mcp" ? <McpTab d={data} /> : tab === "notifications" ? <NotificationsTab d={data} /> : tab === "users" ? <UsersTab /> : <AuditTab />}
     </Page>
   );
 }
@@ -65,11 +65,19 @@ const TYPES: Record<string, { label: string; url: string; secret: string; fields
   pihole: { label: "Pi-hole 6", url: "http://192.168.1.2", secret: "App password", fields: [] },
 };
 
-function IntegrationsTab() {
+function IntegrationsTab({ d }: { d: SettingsData }) {
   const { data, error } = useApi<Integration[]>("/api/integrations", { refreshInterval: 10_000 });
   const [edit, setEdit] = useState<Integration | "new" | null>(null);
   if (!data) return <Loading error={error} />;
+  const working = data.filter((i) => i.enabled && i.lastSyncAt && !i.lastError);
   return (
+    <div className="space-y-4">
+    {d.general.demoMode && working.length > 0 && (
+      <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-good-soft p-4">
+        <div><p className="font-medium">{working.map((i) => i.name).join(", ")} connected. HomeLab is still showing demo data.</p><p className="text-muted">Switching removes the sample alerts, devices and notes. After that, buttons act on your real equipment.</p></div>
+        <Button variant="primary" onClick={() => save({ general: { ...d.general, demoMode: false } }, "Now reading your real integrations")}>Show my real network</Button>
+      </div>
+    )}
     <Card title="Integrations" flush action={<Button variant="primary" onClick={() => setEdit("new")}><Plus size={14} />Add integration</Button>}>
       <Table head={["Name", "Type", "Address", "Status", "Last sync", ""]} empty={!data.length && "Nothing connected yet. Add your UniFi gateway to start."}>
         {data.map((i) => <tr key={i.id}><td className="font-medium">{i.name}</td><td>{TYPES[i.type]?.label}</td><td className="font-mono text-xs">{i.url}</td><td className="!whitespace-normal">{!i.enabled ? <Badge>Off</Badge> : i.lastError ? <span className="text-bad">{i.lastError}</span> : <Status up={i.lastSyncAt ? true : null} text={i.lastSyncAt ? "Working" : "Not read yet"} />}</td><td>{fmtAgo(i.lastSyncAt)}</td>
@@ -77,6 +85,7 @@ function IntegrationsTab() {
       </Table>
       {edit && <IntegrationForm key={edit === "new" ? "new" : edit.id} i={edit === "new" ? null : edit} onClose={() => setEdit(null)} />}
     </Card>
+    </div>
   );
 }
 
@@ -133,6 +142,10 @@ function AiTab({ d }: { d: SettingsData }) {
 
 interface Token { id: string; name: string; prefix: string; canWrite: boolean; ipAllowlist: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null }
 
+const CopyRow = ({ what, text }: { what: string; text: string }) => (
+  <div className="mt-2 flex items-center gap-2"><code className="min-w-0 flex-1 break-all font-mono text-xs">{text}</code><Button aria-label={`Copy ${what.toLowerCase()}`} onClick={async () => (await copyText(text)) ? toast(`${what} copied`) : toast(`Select the ${what.toLowerCase()} and copy it by hand`, true)}><Copy size={14} />Copy</Button></div>
+);
+
 function McpTab({ d }: { d: SettingsData }) {
   const { data: tokens } = useApi<Token[]>("/api/tokens"), [write, setWrite] = useState(false), [fresh, setFresh] = useState("");
   const policy = (n: string) => d.mcpTools[n] ?? { exposed: true, execute: false };
@@ -141,7 +154,11 @@ function McpTab({ d }: { d: SettingsData }) {
     <div className="space-y-4">
       <Card title="Access tokens" flush>
         <p className="px-4 pb-3 text-muted">MCP address: <code className="font-mono text-ink">{window.location.origin}/api/mcp</code>. Setup steps for each client are in docs/MCP_SETUP.md.</p>
-        {fresh && <div className="mx-4 mb-4 rounded-md bg-good-soft p-3"><p className="font-medium">Copy this token now. It won&apos;t be shown again.</p><div className="mt-2 flex items-center gap-2"><code className="min-w-0 flex-1 break-all font-mono text-xs">{fresh}</code><Button onClick={async () => (await copyText(fresh)) ? toast("Token copied") : toast("Select the token and copy it by hand", true)}><Copy size={14} />Copy</Button><Button onClick={() => setFresh("")}>Done</Button></div></div>}
+        {fresh && <div className="mx-4 mb-4 rounded-md bg-good-soft p-3"><p className="font-medium">Copy this token now. It won&apos;t be shown again.</p><CopyRow what="Token" text={fresh} />
+          <p className="mt-4 font-medium">Or connect Claude Code with this command</p><p className="text-muted">Run it in a terminal on the computer that has Claude Code, then start a new session. It contains the token, so don&apos;t share it. Other apps are covered in docs/MCP_SETUP.md.</p>
+          <CopyRow what="Command" text={`claude mcp add --scope user --transport http homelab ${window.location.origin}/api/mcp --header "Authorization: Bearer ${fresh}"`} />
+          <p className="mt-2 text-xs text-muted">No <code className="font-mono">claude</code> command? With Node.js installed, replace that first word with <code className="font-mono">npx -y &quot;@anthropic-ai/claude-code&quot;</code> (in PowerShell, <code className="font-mono">npx.cmd</code>).</p>
+          <Button className="mt-3" onClick={() => setFresh("")}>Done</Button></div>}
         <form className="grid items-end gap-3 px-4 pb-4 sm:grid-cols-[1fr_1fr_auto_auto]" onSubmit={async (e) => { const el = e.currentTarget, f = form(e), r = await change(send<{ token: string; message?: string }>("POST", "/api/tokens", { name: f.name, ipAllowlist: f.ips ?? "", canWrite: write }), "Token created", "/api/tokens"); if (r) { setFresh(r.token); el.reset(); } }}>
           <Field label="Name"><Input name="name" required maxLength={60} placeholder="Claude Desktop" /></Field><Field label="Allowed IPs or ranges"><Input name="ips" placeholder="Any, or 192.168.1.0/24" /></Field>
           <div className="flex h-9 items-center gap-2"><Toggle label="Allow changes" checked={write} onChange={setWrite} />Allow changes</div><Button type="submit" variant="primary" className="h-9">Create token</Button>

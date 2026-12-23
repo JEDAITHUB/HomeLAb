@@ -4,7 +4,7 @@ HomeLab's MCP server is at `http://<homelab-address>:3000/api/mcp`. It uses Stre
 
 ## 1. Create a token
 
-In **Settings > MCP**, name the token after the client, limit it to that computer's IP if you can, and copy it. It's shown once.
+In **Settings > MCP**, name the token after the client, limit it to that computer's IP if you can, and copy it. It's shown once, along with a ready-made command for Claude Code.
 
 A tool that changes something runs only if **both** are on:
 
@@ -22,6 +22,8 @@ Replace `YOUR_TOKEN` and the address. Use HTTPS if the traffic leaves your own n
 ```bash
 claude mcp add --transport http homelab http://192.168.1.50:3000/api/mcp --header "Authorization: Bearer YOUR_TOKEN"
 ```
+
+This needs the `claude` command. Without it, and with Node.js installed, replace that word with `npx -y "@anthropic-ai/claude-code"` (in PowerShell, `npx.cmd`). Start a new session afterwards.
 
 ### Claude Desktop
 

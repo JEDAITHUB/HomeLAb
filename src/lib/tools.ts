@@ -100,11 +100,11 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "list_intrusions_and_alerts", kind: "read", shape: { includeAcknowledged: z.boolean().default(false), limit },
-    description: "Alerts raised by HomeLab plus recent IDS, firewall, Wi-Fi and WAN events.",
+    description: "Alerts raised by HomeLab plus recent IDS, firewall, Wi-Fi and WAN events. If networkEventsIncomplete is present, the gateway's events could not be read, so an empty list does not mean there were none.",
     async run(a) {
       const s = await getSnapshot();
       const alerts = await db.alert.findMany({ where: a.includeAcknowledged ? {} : { ackAt: null }, orderBy: { createdAt: "desc" }, take: a.limit });
-      return { alerts: alerts.map((x) => ({ at: x.createdAt, event: x.event, severity: x.severity, title: x.title, body: x.body, acknowledged: !!x.ackAt })), networkEvents: s.events.slice(0, a.limit) };
+      return { alerts: alerts.map((x) => ({ at: x.createdAt, event: x.event, severity: x.severity, title: x.title, body: x.body, acknowledged: !!x.ackAt })), networkEvents: s.events.slice(0, a.limit), ...(s.eventErrors.length ? { networkEventsIncomplete: s.eventErrors } : {}) };
     },
   },
   {

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { decrypt, encrypt, parseKey } from "@/lib/crypto";
 import { DemoLab } from "@/lib/demo";
-import { demuxDockerLog } from "@/lib/integrations";
+import { alarmKind, demuxDockerLog, explainError } from "@/lib/integrations";
 import { ipAllowed, rateCount, rateHit, validateIpList } from "@/lib/net";
 import { totpAt, verifyTotp } from "@/lib/totp";
 import { geometry, hierarchy } from "@/components/topology/geometry";
@@ -64,6 +64,20 @@ it("rate limiter forgets old attempts", () => {
 it("decodes multiplexed Docker logs", () => {
   const frame = (s: string) => { const h = Buffer.alloc(8); h[0] = 1; h.writeUInt32BE(Buffer.byteLength(s), 4); return Buffer.concat([h, Buffer.from(s)]); };
   expect(demuxDockerLog(Buffer.concat([frame("one\n"), frame("two\n")]))).toBe("one\ntwo\n");
+});
+
+describe("UniFi alarms and connection errors", () => {
+  it("only calls firewall alarms firewall", () => {
+    expect(["EVT_IPS_IpsAlert", "EVT_GW_BlockedByFirewall", "EVT_GW_WANTransition", "EVT_AP_Lost_Contact", "EVT_SW_Lost_Contact", ""].map(alarmKind)).toEqual(["ids", "firewall", "wan", "wifi", "system", "system"]);
+  });
+  it("says what to do, and keeps the code", () => {
+    expect(explainError("unifi", { code: "DEPTH_ZERO_SELF_SIGNED_CERT" })).toMatch(/turn off "Verify the TLS certificate".*DEPTH_ZERO/);
+    expect(explainError("unifi", { status: 401, path: "/x" })).toMatch(/Site Manager.*HTTP 401 from \/x/);
+    expect(explainError("proxmox", { status: 401, path: "/x" })).toMatch(/Token ID/);
+    expect(explainError("docker", { code: "ECONNREFUSED" })).toMatch(/address and port/);
+    expect(explainError("docker", { code: "TIMEOUT" })).toMatch(/No answer/);
+    expect(explainError("docker", { code: "SOMETHING_NEW" })).toMatch(/SOMETHING_NEW/);
+  });
 });
 
 describe("demo lab", () => {
