@@ -7,6 +7,7 @@ import { DemoLab } from "@/lib/demo";
 import { alarmKind, demuxDockerLog, explainError } from "@/lib/integrations";
 import { ipAllowed, rateCount, rateHit, validateIpList } from "@/lib/net";
 import { totpAt, verifyTotp } from "@/lib/totp";
+import { changelog, parseChangelog, VERSION } from "@/lib/version";
 import { geometry, hierarchy } from "@/components/topology/geometry";
 
 beforeAll(() => { process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "homelab-unit-")); });
@@ -77,6 +78,18 @@ describe("UniFi alarms and connection errors", () => {
     expect(explainError("docker", { code: "ECONNREFUSED" })).toMatch(/address and port/);
     expect(explainError("docker", { code: "TIMEOUT" })).toMatch(/No answer/);
     expect(explainError("docker", { code: "SOMETHING_NEW" })).toMatch(/SOMETHING_NEW/);
+  });
+});
+
+describe("version", () => {
+  it("has a changelog entry on top for the current version, and a matching lockfile", () => {
+    const [latest] = changelog(), lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+    expect(latest.version).toBe(VERSION);
+    expect(latest.changes.length).toBeGreaterThan(0);
+    expect([lock.version, lock.packages[""].version]).toEqual([VERSION, VERSION]);
+  });
+  it("reads headings and their lines", () => {
+    expect(parseChangelog("# Title\r\n- stray\r\n## 1.2.3 - 2026-01-31\r\n\r\n- One\r\n- Two\r\n")).toEqual([{ version: "1.2.3", date: "2026-01-31", changes: ["One", "Two"] }]);
   });
 });
 

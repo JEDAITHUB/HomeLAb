@@ -18,7 +18,7 @@ COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/.next ./.next
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/prisma ./prisma
-COPY --from=build --chown=node:node /app/package.json /app/next.config.mjs /app/prisma.config.ts /app/server.mjs ./
+COPY --from=build --chown=node:node /app/package.json /app/CHANGELOG.md /app/next.config.mjs /app/prisma.config.ts /app/server.mjs ./
 USER node
 VOLUME /data
 EXPOSE 3000

@@ -8,6 +8,8 @@ import { Badge, Button, Card, Drawer, Field, IconButton, Input, Loading, Page, S
 interface General { siteName: string; timezone: string; retentionDays: number; maintenance: boolean; demoMode: boolean }
 interface Plugin { label: string; secretLabel: string; fields: { key: string; label: string; placeholder?: string; options?: string[] }[] }
 interface SettingsData {
+  version: string;
+  changelog: { version: string; date: string; changes: string[] }[];
   general: General;
   ai: { provider: string; model: string; baseUrl: string; hasKey: boolean };
   mcpTools: Record<string, { exposed: boolean; execute: boolean }>;
@@ -41,7 +43,8 @@ function GeneralTab({ d }: { d: SettingsData }) {
   const [g, setG] = useState(d.general);
   const flip = async (patch: Partial<General>, ok: string) => { const next = { ...d.general, ...patch }; if (await save({ general: next }, ok)) setG({ ...g, ...patch }); };
   return (
-    <Card title="General" className="max-w-2xl">
+    <div className="max-w-2xl space-y-4">
+    <Card title="General">
       <form className="mb-5 grid gap-4 sm:grid-cols-2" onSubmit={async (e) => { e.preventDefault(); if (await save({ general: g })) window.location.reload(); }}>
         <Field label="Site name"><Input value={g.siteName} maxLength={40} required onChange={(e) => setG({ ...g, siteName: e.target.value })} /></Field>
         <Field label="Timezone"><Select value={g.timezone} onChange={(e) => setG({ ...g, timezone: e.target.value })}>{["UTC", ...Intl.supportedValuesOf("timeZone").filter((t) => t !== "UTC")].map((t) => <option key={t}>{t}</option>)}</Select></Field>
@@ -51,6 +54,16 @@ function GeneralTab({ d }: { d: SettingsData }) {
       <Option title="Demo data" text="Show a simulated home lab. Turning this off removes the sample alerts, devices and notes, then reads your integrations." checked={d.general.demoMode} onChange={(demoMode) => flip({ demoMode }, demoMode ? "Demo data is on" : "Now reading your real integrations")} />
       <Option title="Maintenance mode" text="Alerts still appear in the app, but no notifications are sent." checked={d.general.maintenance} onChange={(maintenance) => flip({ maintenance }, maintenance ? "Maintenance mode is on" : "Maintenance mode is off")} />
     </Card>
+    <Card title="Version" action={<Badge tone="accent">HomeLab {d.version}</Badge>}>
+      {!d.changelog.length && <p className="text-muted">The list of changes isn&apos;t available.</p>}
+      {d.changelog.map((r) => (
+        <details key={r.version} open={r.version === d.version} className="border-t border-line py-3">
+          <summary className="cursor-pointer font-medium">{r.version} <span className="font-normal text-muted">{r.date}</span></summary>
+          <ul className="mt-2 list-disc space-y-1 pl-5">{r.changes.map((c) => <li key={c}>{c}</li>)}</ul>
+        </details>
+      ))}
+    </Card>
+    </div>
   );
 }
 

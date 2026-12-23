@@ -7,6 +7,7 @@ import { deleteSecret, getSetting, secretKeys, setSecret, setSetting } from "@/l
 import { TOOLS } from "@/lib/tools";
 import { EVENTS } from "@/lib/types";
 import { PLUGINS } from "@/lib/notify";
+import { changelog, VERSION } from "@/lib/version";
 
 const zTimezone = z.string().max(60).refine((tz) => { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; } }, "Unknown timezone");
 const body = z.object({
@@ -19,6 +20,7 @@ const body = z.object({
 export const GET = api({ role: "super_admin" }, async () => {
   const [general, ai, mcpTools, routing, secrets] = await Promise.all([getSetting("general"), getSetting("ai"), getSetting("mcpTools"), getSetting("routing"), secretKeys()]);
   return {
+    version: VERSION, changelog: changelog(),
     general, ai: { ...ai, hasKey: secrets.has("ai") }, mcpTools, routing, events: EVENTS, defaultModels: DEFAULT_MODEL,
     tools: TOOLS.map((t) => ({ name: t.name, description: t.description, kind: t.kind })),
     plugins: Object.fromEntries(Object.entries(PLUGINS).map(([k, p]) => [k, { label: p.label, secretLabel: p.secretLabel, fields: p.fields }])),

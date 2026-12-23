@@ -8,6 +8,7 @@ cd "$(dirname "$(readlink -f "$0")")/.."
 WANT="${1:-}"
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nError: %s\n' "$*" >&2; exit 1; }
+version_of() { as_app git show "$1:package.json" | sed -n 's/^  "version": "\(.*\)",$/\1/p'; }
 
 SYSTEMD=""
 [[ -f /etc/systemd/system/homelab.service ]] && SYSTEMD=1
@@ -32,8 +33,11 @@ elif as_app git rev-parse --verify --quiet "origin/$TARGET" >/dev/null; then
   TARGET="origin/$TARGET"
 fi
 NEW="$(as_app git rev-parse --verify "$TARGET^{commit}")" || die "Version $TARGET doesn't exist."
-if [[ "$OLD" == "$NEW" ]]; then echo "Already up to date."; exit 0; fi
+if [[ "$OLD" == "$NEW" ]]; then echo "Already up to date (version $(version_of "$OLD"))."; exit 0; fi
 if [[ -z "$WANT" ]] && as_app git merge-base --is-ancestor "$NEW" "$OLD"; then echo "You already run something newer than the latest release."; exit 0; fi
+
+CHANGE="from $(version_of "$OLD") to $(version_of "$NEW")"
+say "Updating $CHANGE"
 
 switch_to() { # keeps the branch checked out when following one
   if [[ "$TARGET" == origin/* && "$1" == "$NEW" ]]; then as_app git checkout --quiet -B "${TARGET#origin/}" "$TARGET"; else as_app git checkout --quiet "$1"; fi
@@ -44,7 +48,7 @@ if [[ -z "$SYSTEMD" ]]; then
   switch_to "$NEW"
   docker compose build || { as_app git checkout --quiet "$OLD"; die "The build failed. The old version is still running."; }
   docker compose up -d
-  echo "Updated to $(git describe --tags --always)."
+  echo "Updated $CHANGE."
   exit 0
 fi
 
@@ -57,9 +61,9 @@ BACKUP="/var/lib/homelab/backups/$(date +%Y%m%d-%H%M%S)"
 install -d -m 0700 "$BACKUP"
 cp -a "$DATA_DIR/." "$BACKUP/"
 
-say "Installing $(as_app git describe --tags --always "$NEW")"
+say "Installing"
 if switch_to "$NEW" && build && install -m 0644 install/homelab.service /etc/systemd/system/homelab.service && systemctl daemon-reload && systemctl start homelab && healthy; then
-  echo "Updated. Backup of the old data: $BACKUP"
+  echo "Updated $CHANGE. Backup of the old data: $BACKUP"
   exit 0
 fi
 

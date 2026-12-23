@@ -43,6 +43,7 @@ bash proxmox-lxc.sh
 
 The installer prints a setup code that you enter when you create the first admin.
 
+- Version: **Settings > General**, with what changed in each one
 - Settings: `/etc/homelab.env`, then `systemctl restart homelab`
 - Data: `/var/lib/homelab/data`
 - Logs: `journalctl -u homelab -f`

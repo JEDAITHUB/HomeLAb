@@ -85,6 +85,9 @@ try {
     const page = await viewer.call("GET", "/settings");
     assert.ok(page.status === 307 || (page.body.includes("NEXT_REDIRECT") && !page.body.includes("SettingsView")), "viewer is sent away from /settings");
     assert.ok((await admin.call("GET", "/settings")).body.includes("SettingsView"), "the check above looks for the right name");
+    const about = (await admin.call("GET", "/api/settings")).body;
+    assert.equal(about.version, JSON.parse(fs.readFileSync("package.json", "utf8")).version);
+    assert.equal(about.changelog[0].version, about.version);
     const me = (await admin.call("GET", "/api/users")).body.find((u) => u.username === "admin");
     assert.equal(me.passwordHash, undefined);
     assert.equal((await admin.call("PUT", "/api/users", { id: me.id, role: "viewer" })).status, 409);

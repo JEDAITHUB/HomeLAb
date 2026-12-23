@@ -25,6 +25,10 @@ npm run test:smoke
 
 The smoke test starts the production build on a random local port with a temporary database. It never touches `./data`.
 
+Every change that people will notice also needs a new version: update it in `package.json` and `package-lock.json` (`npm version 1.2.3 --no-git-tag-version`) and add a matching entry at the top of `CHANGELOG.md`. The app shows those lines as plain text, so leave out Markdown. The unit tests check that the versions match.
+
+Once a git tag exists, `scripts/update.sh` and the Proxmox installer follow the newest tag instead of `main`.
+
 ## Where things are
 
 | Path | What it does |

@@ -4,7 +4,7 @@ A self-hosted command center for your home network and servers: UniFi, Proxmox, 
 
 It starts with a simulated home lab, so you can try every screen before connecting real equipment.
 
-> **Status: early (0.1).** The integrations are tested against small stand-in APIs, not yet across real firmware versions. See [What doesn't work yet](#what-doesnt-work-yet).
+> **Status: early.** The integrations are tested against small stand-in APIs, not yet across real firmware versions. See [What doesn't work yet](#what-doesnt-work-yet).
 
 | Dashboard | Topology | Rack view |
 |---|---|---|
@@ -117,7 +117,7 @@ Integrations, AI keys and notifications are set up in the web interface. The env
 
 ## Documentation
 
-[Installation](docs/INSTALLATION.md) | [Integrations](docs/INTEGRATIONS.md) | [MCP clients](docs/MCP_SETUP.md) | [Security](docs/SECURITY.md) | [Contributing](CONTRIBUTING.md)
+[Installation](docs/INSTALLATION.md) | [Integrations](docs/INTEGRATIONS.md) | [MCP clients](docs/MCP_SETUP.md) | [Security](docs/SECURITY.md) | [Changelog](CHANGELOG.md) | [Contributing](CONTRIBUTING.md)
 
 ## License
 
