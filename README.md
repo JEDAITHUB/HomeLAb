@@ -25,13 +25,11 @@ It starts with a simulated home lab, so you can try every screen before connecti
 
 ## Quick start
 
-Replace `OWNER` with the GitHub account that hosts your copy.
-
 ### Docker Compose
 
 ```bash
-git clone https://github.com/OWNER/homelab.git
-cd homelab
+git clone https://github.com/JEDAITHUB/HomeLAb.git
+cd HomeLAb
 docker compose up -d --build
 ```
 
@@ -42,9 +40,9 @@ Open `http://<server-ip>:3000` and create the admin account right away: until yo
 In the Proxmox node's shell, download the installer, read it, then run it:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/OWNER/homelab/main/install/proxmox-lxc.sh
+curl -fsSLO https://raw.githubusercontent.com/JEDAITHUB/HomeLAb/main/install/proxmox-lxc.sh
 less proxmox-lxc.sh
-REPO_URL=https://github.com/OWNER/homelab.git bash proxmox-lxc.sh
+bash proxmox-lxc.sh
 ```
 
 It creates an unprivileged Debian container, installs HomeLab as a systemd service, and prints the address and a one-time setup code.

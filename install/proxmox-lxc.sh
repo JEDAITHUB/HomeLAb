@@ -4,7 +4,7 @@
 #   REPO_URL=https://github.com/you/homelab.git CTID=150 MEMORY=4096 bash proxmox-lxc.sh
 set -Eeuo pipefail
 
-REPO_URL="${REPO_URL:-https://github.com/OWNER/homelab.git}"
+REPO_URL="${REPO_URL:-https://github.com/JEDAITHUB/HomeLAb.git}"
 REPO_REF="${REPO_REF:-}"            # tag or branch; empty = latest tag, else the default branch
 CTID="${CTID:-}"                    # empty = next free ID
 CT_HOSTNAME="${CT_HOSTNAME:-homelab}"
@@ -25,7 +25,6 @@ die() { printf '\n\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "Run this as root on the Proxmox node."
 command -v pct >/dev/null && command -v pveam >/dev/null || die "This isn't a Proxmox VE node (pct not found)."
-[[ "$REPO_URL" != *"/OWNER/"* ]] || die "Set REPO_URL to your repository, for example: REPO_URL=https://github.com/you/homelab.git"
 [[ "$REPO_URL" =~ ^https://[A-Za-z0-9._/-]+$ ]] || die "REPO_URL must be a plain https:// address."
 [[ -z "$REPO_REF" || "$REPO_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || die "REPO_REF contains unexpected characters."
 [[ "$APP_PORT" =~ ^[0-9]+$ ]] || die "APP_PORT must be a number."

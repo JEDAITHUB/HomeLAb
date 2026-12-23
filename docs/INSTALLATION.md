@@ -5,8 +5,8 @@ Allow about 2 GB of memory for the build. Running it needs far less.
 ## Docker Compose
 
 ```bash
-git clone https://github.com/OWNER/homelab.git
-cd homelab
+git clone https://github.com/JEDAITHUB/HomeLAb.git
+cd HomeLAb
 cp .env.example .env    # optional
 docker compose up -d --build
 docker compose logs -f homelab
@@ -23,14 +23,14 @@ To also manage the containers on the same machine, see [Docker in INTEGRATIONS.m
 Run in the shell of the Proxmox node, as root:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/OWNER/homelab/main/install/proxmox-lxc.sh
+curl -fsSLO https://raw.githubusercontent.com/JEDAITHUB/HomeLAb/main/install/proxmox-lxc.sh
 less proxmox-lxc.sh
-REPO_URL=https://github.com/OWNER/homelab.git bash proxmox-lxc.sh
+bash proxmox-lxc.sh
 ```
 
 | Setting | Default | Notes |
 |---|---|---|
-| `REPO_URL` | none | Required. Your repository's `https://` address |
+| `REPO_URL` | this repository | Set it to install from a fork: its `https://` address |
 | `REPO_REF` | latest tag | Tag or branch |
 | `CTID` | next free | Container ID |
 | `CT_HOSTNAME` | `homelab` | |
@@ -53,8 +53,8 @@ The installer prints a setup code that you enter when you create the first admin
 Needs Node.js 22.12 or newer and Git.
 
 ```bash
-git clone https://github.com/OWNER/homelab.git
-cd homelab
+git clone https://github.com/JEDAITHUB/HomeLAb.git
+cd HomeLAb
 npm ci
 cp .env.example .env    # optional
 npm run build
