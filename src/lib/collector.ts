@@ -134,7 +134,7 @@ async function detect(s: Snapshot) {
       await db.knownDevice.upsert({ where: { mac: c.mac }, update: {}, create: { mac: c.mac, demo, trusted: demoTrusted } });
       if (!baseline || (demo && !demoTrusted)) {
         const random = parseInt(c.mac[1], 16) & 2 && !demo ? " The address is randomised, so it may be a phone using a private MAC." : "";
-        await raiseAlert("new_device", "warning", `New device: ${c.name}`, `${c.mac} at ${c.ip} joined via ${c.attachedLabel}.${random}`, `new:${c.mac}`);
+        await raiseAlert("new_device", "warning", `New device: ${c.name}`, `${c.mac}${c.ip ? ` at ${c.ip}` : ""} joined${c.attachedLabel ? ` via ${c.attachedLabel}` : " the network"}.${random}`, `new:${c.mac}`);
       }
     }
   }
@@ -148,6 +148,7 @@ async function detect(s: Snapshot) {
   }
   // --- IDS / Wi-Fi events ---
   for (const e of s.events) {
+    if (e.action === "blocked" && e.severity !== "critical") continue; // already stopped by the gateway: listed, but no alert for each one
     if ((e.kind === "ids" || (e.kind === "wifi" && e.action !== "info")) && Date.now() - Date.parse(e.at) < 3_600_000 && !(await db.alert.findFirst({ where: { dedupeKey: `ev:${e.id}` } }))) {
       await raiseAlert("intrusion", e.severity, e.message, `From ${e.source} to ${e.destination || "unknown"} (${e.action}).`, `ev:${e.id}`);
     }

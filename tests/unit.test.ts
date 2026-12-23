@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { decrypt, encrypt, parseKey } from "@/lib/crypto";
 import { DemoLab } from "@/lib/demo";
-import { alarmKind, demuxDockerLog, explainError } from "@/lib/integrations";
+import { alarmKind, demuxDockerLog, explainError, logEvent } from "@/lib/integrations";
 import { ipAllowed, rateCount, rateHit, validateIpList } from "@/lib/net";
 import { totpAt, verifyTotp } from "@/lib/totp";
 import { changelog, parseChangelog, VERSION } from "@/lib/version";
@@ -70,6 +70,12 @@ it("decodes multiplexed Docker logs", () => {
 describe("UniFi alarms and connection errors", () => {
   it("only calls firewall alarms firewall", () => {
     expect(["EVT_IPS_IpsAlert", "EVT_GW_BlockedByFirewall", "EVT_GW_WANTransition", "EVT_AP_Lost_Contact", "EVT_SW_Lost_Contact", ""].map(alarmKind)).toEqual(["ids", "firewall", "wan", "wifi", "system", "system"]);
+  });
+  it("reads entries of the newer event log", () => {
+    const threat = logEvent({ id: "1", key: "THREAT_BLOCKED_V3", category: "SECURITY", severity: "HIGH", timestamp: 1_700_000_000_000, message: "Threat from {SRC_IP}", parameters: { SRC_IP: { id: "203.0.113.7" }, DST_IP: { ip: "192.0.2.4" } } });
+    expect(threat).toEqual({ id: "1", at: "2023-11-14T22:13:20.000Z", kind: "ids", severity: "warning", message: "Threat from 203.0.113.7", source: "203.0.113.7", destination: "192.0.2.4", action: "blocked" });
+    expect(logEvent({ event: "NETWORK_WAN_FAILED", category: "INTERNET_AND_WAN", severity: "VERY_HIGH", timestamp: 1 })).toMatchObject({ id: "1-NETWORK_WAN_FAILED", kind: "wan", severity: "critical", message: "NETWORK_WAN_FAILED", action: "info" });
+    expect(logEvent({ key: "DEVICE_UNREACHABLE", category: "UNIFI_DEVICES", timestamp: 1, parameters: { DEVICE: { name: "Switch" } } })).toMatchObject({ kind: "system", source: "Switch" });
   });
   it("says what to do, and keeps the code", () => {
     expect(explainError("unifi", { code: "DEPTH_ZERO_SELF_SIGNED_CERT" })).toMatch(/turn off "Verify the TLS certificate".*DEPTH_ZERO/);

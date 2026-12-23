@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. HomeLab shows its version and this list in Settings > General.
 
+## 0.3.1 - 2026-12-23
+
+- Gateway events are read from UniFi's newer event log. Recent UniFi versions no longer have the old alarm list.
+- Threats that UniFi already blocked are listed, but only the most severe also raise an alert.
+- New-device alerts read properly when the device has no IP address yet.
+
 ## 0.3.0 - 2026-12-23
 
 - See which version is running, and what's new in it, in Settings > General.

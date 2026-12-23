@@ -235,8 +235,16 @@ try {
       "/containers/abcdef1234567890/stats": {}, "/images/json": [{ RepoTags: ["nginx:1"], RepoDigests: ["nginx@sha256:old"] }], "/volumes": { Volumes: [] }, "/distribution/nginx:1/json": { Descriptor: { digest: "sha256:new" } },
       "/control/querylog": { data: [{ time: new Date().toISOString(), client: "10.0.0.50", question: { name: "example.org" }, reason: "NotFilteredNotFound" }] }, "/control/filtering/status": { user_rules: ["||bad.example^"] },
     };
+    let log = null; // the newer UniFi event log; null = a version without it
     const fake = http.createServer((q, res) => {
-      const u = q.url.split("?")[0]; if (q.method === "POST") { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { posts.push(`${u} ${b}`); res.end("{}"); }); return; }
+      const u = q.url.split("?")[0];
+      if (u.endsWith("/v2/api/site/default/system-log/all")) {
+        let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => {
+          res.statusCode = !log ? 404 : JSON.parse(b).categories.length > 1 ? 400 : 200; // this version knows only SECURITY
+          res.end(JSON.stringify({ data: log ?? [] }));
+        }); return;
+      }
+      if (q.method === "POST") { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { posts.push(`${u} ${b}`); res.end("{}"); }); return; }
       if (q.headers["x-api-key"] === "wrong") { res.statusCode = 401; res.end("{}"); return; }
       res.statusCode = u in json ? 200 : 404; res.setHeader("content-type", "application/json"); res.end(JSON.stringify(json[u] ?? {}));
     });
@@ -261,6 +269,12 @@ try {
     assert.equal(broken.events.length, 0);
     assert.match(broken.eventErrors[0], /HTTP 404/);
     assert.equal(broken.clients.length, 1);
+    log = [["t1", "HIGH", "THREAT_BLOCKED_V3"], ["t2", "HIGH", "THREAT_DETECTED"]].map(([id, severity, key]) => ({ id, key, category: "SECURITY", severity, timestamp: Date.now(), message: `${key} seen`, parameters: {} }));
+    assert.equal((await act("sync", {})).status, 200);
+    const newer = await snap();
+    assert.deepEqual(newer.eventErrors, []);
+    assert.deepEqual(newer.events.map((e) => `${e.kind} ${e.action}`), ["ids blocked", "ids detected"]);
+    assert.deepEqual(newer.openAlerts.filter((a) => a.event === "intrusion").map((a) => a.title), ["THREAT_DETECTED seen"]);
     assert.deepEqual((await admin.call("GET", "/api/integrations")).body.map((i) => i.lastError), [null, null, null, null]);
     assert.equal(s.source, "live");
     assert.equal(s.gateway.ip, "10.0.0.1");

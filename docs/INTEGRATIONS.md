@@ -12,7 +12,7 @@ HomeLab uses an API key against a UniFi OS console, such as a Dream Machine or C
 2. Address: `https://<gateway-ip>`. Site ID: `default`, unless you have several sites.
 3. The console normally has a self-signed certificate, so turn off **Verify the TLS certificate** unless you installed your own.
 
-The Security page shows UniFi's alarm list, not every connection the firewall blocks. If the list can't be read, the page says so.
+The Security page shows the newest 100 security, internet and device events from the last 7 days of UniFi's event log, or the alarm list on older versions. If neither can be read, the page says so. Threats UniFi already blocked are listed there, but only the most severe also raise an alert.
 
 The key has the rights of the account that made it. HomeLab uses it to read devices, clients and alarms, and to block clients, cycle PoE and start a speed test when someone asks.
 

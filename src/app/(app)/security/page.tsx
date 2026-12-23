@@ -24,7 +24,7 @@ export default function SecurityPage() {
       </Card>
       <Card title="Gateway events" flush>
         {s.eventErrors.map((e) => <p key={e} role="alert" className="mx-4 my-3 rounded-md bg-bad-soft p-3"><span className="font-medium">Some events may be missing.</span> HomeLab couldn&apos;t read them from the gateway. {e}</p>)}
-        <Table head={["Time", "Type", "Event", "Source", "Destination", "Action"]} empty={!s.events.length && (s.eventErrors.length ? "Nothing to show, because the events couldn't be read." : s.gateway.name ? "The gateway's alarm list is empty." : "Connect UniFi in Settings > Integrations to see its events.")}>
+        <Table head={["Time", "Type", "Event", "Source", "Destination", "Action"]} empty={!s.events.length && (s.eventErrors.length ? "Nothing to show, because the events couldn't be read." : s.gateway.name ? "The gateway reported no recent events." : "Connect UniFi in Settings > Integrations to see its events.")}>
           {s.events.map((e) => <tr key={e.id}><td className="tabular-nums">{fmtTime(e.at, timezone)}</td><td><Badge tone={severityTone[e.severity]}>{e.kind.toUpperCase()}</Badge></td><td className="!whitespace-normal">{e.message}</td><td className="font-mono text-xs">{e.source || "–"}</td><td className="font-mono text-xs">{e.destination || "–"}</td><td>{e.action}</td></tr>)}
         </Table>
       </Card>

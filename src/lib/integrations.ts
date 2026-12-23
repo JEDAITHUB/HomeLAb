@@ -58,7 +58,7 @@ async function request(conn: Conn, path: string, init: RequestInit = {}) {
     const err = e as Error & { cause?: { code?: string } };
     throw new Error(`${conn.name}: ${explainError(conn.type, { code: err.cause?.code ?? (err.name === "TimeoutError" ? "TIMEOUT" : err.message) })}`);
   }
-  if (res.status >= 300) throw new Error(`${conn.name}: ${explainError(conn.type, { status: res.status, path: path.split("?")[0] })}`);
+  if (res.status >= 300) throw Object.assign(new Error(`${conn.name}: ${explainError(conn.type, { status: res.status, path: path.split("?")[0] })}`), { status: res.status });
   return res;
 }
 const getJson = async (c: Conn, p: string, init?: RequestInit): Promise<J> => (await request(c, p, init)).json();
@@ -72,6 +72,13 @@ const uf = (conn: Conn) => {
   return {
     get: async (p: string): Promise<J[]> => (await getJson(conn, `/proxy/network/api/s/${site}/${p}`, { headers })).data ?? [],
     post: (p: string, body: unknown) => request(conn, `/proxy/network/api/s/${site}/${p}`, { method: "POST", headers, body: JSON.stringify(body) }),
+    /** Reads the newer event log. It is a POST, but changes nothing. */
+    async log(categories: string[]): Promise<J[]> {
+      const now = Date.now();
+      const r = await getJson(conn, `/proxy/network/v2/api/site/${site}/system-log/all`, { method: "POST", headers, body: JSON.stringify({ timestampFrom: now - 7 * 86_400_000, timestampTo: now, pageNumber: 0, pageSize: 100, categories }) });
+      if (!Array.isArray(r?.data)) throw new Error(`${conn.name}: UniFi's event log answered in a format HomeLab doesn't know`);
+      return r.data;
+    },
   };
 };
 const bandOf = (radio: string): WifiBand["band"] => (radio === "ng" ? "2.4" : radio === "6e" ? "6" : "5");
@@ -85,11 +92,49 @@ export function alarmKind(key: string): SecurityEvent["kind"] {
   return "system";
 }
 
+const alarmEvent = (a: J): SecurityEvent => {
+  const kind = alarmKind(String(a.key ?? ""));
+  return {
+    id: String(a._id), at: new Date(num(a.time)).toISOString(), kind,
+    severity: num(a.inner_alert_severity, 3) <= 1 ? "critical" : "warning", message: a.msg ?? a.key ?? "Event",
+    source: a.src_ip ?? "", destination: a.dest_ip ?? "",
+    action: a.inner_alert_action === "blocked" ? "blocked" : kind === "ids" || kind === "firewall" ? "detected" : "info",
+  };
+};
+
+/** An entry of the newer log, such as { key: "THREAT_BLOCKED_V3", category: "SECURITY", severity: "HIGH", parameters: {…} }. */
+export function logEvent(e: J): SecurityEvent {
+  const key = String(e.key ?? e.event ?? ""), p: J = e.parameters ?? {};
+  const kind = /THREAT|HONEYPOT|(^|_)(IPS|IDS)(_|$)/i.test(key) ? "ids" as const : e.category === "SECURITY" || /FIREWALL|TRAFFIC_BLOCKED/i.test(key) ? "firewall" as const
+    : e.category === "INTERNET_AND_WAN" || /(^|_)WAN(_|$)/i.test(key) ? "wan" as const : "system" as const;
+  const text = (v: J): string => (v && typeof v === "object" ? String(v.ip ?? v.name ?? v.id ?? "") : String(v ?? ""));
+  const first = (...names: string[]) => names.map((n) => text(p[n])).find(Boolean) ?? "";
+  return {
+    id: String(e.id ?? `${e.timestamp}-${key}`), at: new Date(num(e.timestamp)).toISOString(), kind,
+    severity: e.severity === "VERY_HIGH" ? "critical" : e.severity === "HIGH" || e.severity === "MEDIUM" ? "warning" : "info",
+    message: String(e.message || key || "Event").replace(/\{(\w+)\}/g, (all, n) => text(p[n]) || all),
+    source: first("SRC_IP", "SRC_CLIENT", "CLIENT", "DEVICE"), destination: first("DST_IP", "DST_CLIENT"),
+    action: /BLOCKED/i.test(key) ? "blocked" : kind === "ids" || kind === "firewall" ? "detected" : "info",
+  };
+}
+
+/** Newer UniFi versions have an event log and no alarm list; older ones have only the list. */
+async function unifiEvents(api: ReturnType<typeof uf>): Promise<SecurityEvent[]> {
+  type E = Error & { status?: number };
+  try {
+    // Client and audit entries are left out: they are about 99% of the log. A version that doesn't know a category answers 400.
+    const log = await api.log(["SECURITY", "INTERNET_AND_WAN", "UNIFI_DEVICES", "POWER"]).catch((e: E) => { if (e.status === 400) return api.log(["SECURITY"]); throw e; });
+    return log.map(logEvent);
+  } catch (e) {
+    try { return (await api.get("stat/alarm?_limit=100")).map(alarmEvent); } catch { throw e; }
+  }
+}
+
 async function unifiCollect(conn: Conn): Promise<Part> {
   const api = uf(conn), eventErrors: string[] = [];
-  const [rawDevices, stas, health, networks, alarms] = await Promise.all([
+  const [rawDevices, stas, health, networks, events] = await Promise.all([
     api.get("stat/device"), api.get("stat/sta"), api.get("stat/health"), api.get("rest/networkconf"),
-    api.get("stat/alarm?_limit=100").catch((e: Error) => { eventErrors.push(e.message); return [] as J[]; }),
+    unifiEvents(api).catch((e: Error) => { eventErrors.push(e.message); return [] as SecurityEvent[]; }),
   ]);
   const idByMac = new Map<string, string>(rawDevices.map((d) => [d.mac, `u-${d.mac}`]));
   const vlanOf = new Map<string, number>(networks.map((n) => [n._id, num(n.vlan, 1)]));
@@ -173,15 +218,6 @@ async function unifiCollect(conn: Conn): Promise<Part> {
   const wanPort = gw && (gw.ports.find((p) => p.id === `p${gwRaw?.wan1?.port_idx}`) ?? gw.ports.at(-1));
   if (gw && wanPort) cables.push(cable("inet", "wan", gw.id, wanPort.id, { media: "fiber", speed: wanPort.speed, up: www.status === "ok", health: www.status === "ok" ? "ok" : "down", downBps: num(www["rx_bytes-r"]) * 8, upBps: num(www["tx_bytes-r"]) * 8 }));
 
-  const events: SecurityEvent[] = alarms.map((a) => {
-    const kind = alarmKind(String(a.key ?? ""));
-    return {
-      id: String(a._id), at: new Date(num(a.time)).toISOString(), kind,
-      severity: num(a.inner_alert_severity, 3) <= 1 ? "critical" as const : "warning" as const, message: a.msg ?? a.key ?? "Event",
-      source: a.src_ip ?? "", destination: a.dest_ip ?? "",
-      action: a.inner_alert_action === "blocked" ? "blocked" as const : kind === "ids" || kind === "firewall" ? "detected" as const : "info" as const,
-    };
-  });
   const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
   return {
     gateway: { name: gw?.name ?? conn.name, model: gw?.model ?? "", ip: gwRaw?.lan_ip ?? gw?.ip ?? "", wanIp: wan.wan_ip ?? "", uptimeS: num(gwRaw?.uptime) },

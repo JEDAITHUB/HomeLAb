@@ -1,6 +1,6 @@
 {
   "name": "homelab",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Self-hosted network and server command center with a built-in MCP server and AI assistant",
   "license": "MIT",
