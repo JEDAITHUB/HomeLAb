@@ -1,6 +1,7 @@
 // Clients for real systems. Each `collect` returns part of a Snapshot; the
 // collector merges the parts. Field access is defensive because these APIs
 // differ between versions.
+import { categorize } from "./threats";
 import { Agent, fetch as ufetch, type RequestInit } from "undici";
 import type {
   Cable, Client, Container, Device, DnsEvent, DockerHost, Guest, Port, PveNode, SecurityEvent, Snapshot, Update, Vlan, WifiBand,
@@ -99,8 +100,24 @@ const alarmEvent = (a: J): SecurityEvent => {
     severity: num(a.inner_alert_severity, 3) <= 1 ? "critical" : "warning", message: a.msg ?? a.key ?? "Event",
     source: a.src_ip ?? "", destination: a.dest_ip ?? "",
     action: a.inner_alert_action === "blocked" ? "blocked" : kind === "ids" || kind === "firewall" ? "detected" : "info",
+    ...(kind === "ids" ? { category: categorize(a.inner_alert_signature, a.inner_alert_category, a.catname, a.msg) } : {}),
   };
 };
+
+/** Every text and number in a log entry, as [path, value]. */
+function leaves(v: J, path = "", depth = 0): [string, string][] {
+  if (v === null || v === undefined || v === "" || depth > 4) return [];
+  if (typeof v !== "object") return [[path, String(v).slice(0, 200)]];
+  return Object.entries(v).flatMap(([k, x]) => leaves(x, path ? `${path}.${k}` : k, depth + 1));
+}
+
+/** "NETWORK_WAN_FAILED_V2" becomes "Network WAN failed". */
+function readable(key: string): string {
+  const threat = /^THREAT_(BLOCKED|DETECTED)/.exec(key);
+  if (threat) return `Threat ${threat[1].toLowerCase()}`;
+  const s = key.replace(/_V?\d+$/, "").replace(/_/g, " ").toLowerCase().replace(/\b(wan|vpn|ip|dns|dhcp|poe|stp|ap|lan)\b/g, (x) => x.toUpperCase());
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
 
 /** An entry of the newer log, such as { key: "THREAT_BLOCKED_V3", category: "SECURITY", severity: "HIGH", parameters: {…} }. */
 export function logEvent(e: J): SecurityEvent {
@@ -109,12 +126,20 @@ export function logEvent(e: J): SecurityEvent {
     : e.category === "INTERNET_AND_WAN" || /(^|_)WAN(_|$)/i.test(key) ? "wan" as const : "system" as const;
   const text = (v: J): string => (v && typeof v === "object" ? String(v.ip ?? v.name ?? v.id ?? "") : String(v ?? ""));
   const first = (...names: string[]) => names.map((n) => text(p[n])).find(Boolean) ?? "";
+  // Ubiquiti doesn't document where the rule name is, so look for text that reads like one. Device names are left out: they could contain any word.
+  const all = kind === "ids" ? leaves(e) : [];
+  const about = all.filter(([k, v]) => /[a-z]/i.test(v) && !/^[0-9a-f-]{12,}$/i.test(v) && !/(^|\.)(SRC|DST|CLIENT|DEVICE)/i.test(k));
+  const rule = about.find(([, v]) => /\b(ET|ETPRO|GPL) [A-Z0-9_]+ /.test(v))?.[1]
+    ?? about.find(([k]) => /^parameters\..*(SIGNATURE|RULE|THREAT|ATTACK|CATEGORY|CLASS)/i.test(k))?.[1];
+  const category = categorize(rule, ...about.filter(([k]) => k.startsWith("parameters.")).map(([, v]) => v), e.message, key);
   return {
     id: String(e.id ?? `${e.timestamp}-${key}`), at: new Date(num(e.timestamp)).toISOString(), kind,
     severity: e.severity === "VERY_HIGH" ? "critical" : e.severity === "HIGH" || e.severity === "MEDIUM" ? "warning" : "info",
-    message: String(e.message || key || "Event").replace(/\{(\w+)\}/g, (all, n) => text(p[n]) || all),
+    message: String(e.message || rule || readable(key) || "Event").replace(/\{(\w+)\}/g, (all, n) => text(p[n]) || all),
     source: first("SRC_IP", "SRC_CLIENT", "CLIENT", "DEVICE"), destination: first("DST_IP", "DST_CLIENT"),
     action: /BLOCKED/i.test(key) ? "blocked" : kind === "ids" || kind === "firewall" ? "detected" : "info",
+    ...(kind === "ids" ? { category } : {}),
+    ...(kind === "ids" && category === "other" ? { details: all.slice(0, 40).map(([k, v]) => `${k}: ${v}`) } : {}),
   };
 }
 
@@ -123,8 +148,9 @@ async function unifiEvents(api: ReturnType<typeof uf>): Promise<SecurityEvent[]>
   type E = Error & { status?: number };
   try {
     // Client and audit entries are left out: they are about 99% of the log. A version that doesn't know a category answers 400.
-    const log = await api.log(["SECURITY", "INTERNET_AND_WAN", "UNIFI_DEVICES", "POWER"]).catch((e: E) => { if (e.status === 400) return api.log(["SECURITY"]); throw e; });
-    return log.map(logEvent);
+    // Security is asked for on its own, so a burst of threats can't push the other events out.
+    const [security, rest] = await Promise.all([api.log(["SECURITY"]), api.log(["INTERNET_AND_WAN", "UNIFI_DEVICES", "POWER"]).catch((e: E) => { if (e.status === 400) return [] as J[]; throw e; })]);
+    return [...security, ...rest].map(logEvent).sort((a, b) => b.at.localeCompare(a.at));
   } catch (e) {
     try { return (await api.get("stat/alarm?_limit=100")).map(alarmEvent); } catch { throw e; }
   }

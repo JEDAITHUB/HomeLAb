@@ -1,5 +1,7 @@
 // Shapes shared by collectors, API routes, MCP tools and the UI.
 
+import type { ThreatCategory } from "./threats";
+
 export type Role = "super_admin" | "operator" | "viewer";
 export type Severity = "info" | "warning" | "critical";
 
@@ -183,6 +185,10 @@ export interface SecurityEvent {
   source: string;
   destination: string;
   action: "blocked" | "dropped" | "detected" | "info";
+  /** Kind of threat, for kind "ids". */
+  category?: ThreatCategory;
+  /** What the gateway sent, for threats HomeLab couldn't sort. */
+  details?: string[];
 }
 
 export interface AppUsage { name: string; category: string; bytes: number }

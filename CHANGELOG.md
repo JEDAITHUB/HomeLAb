@@ -2,6 +2,13 @@
 
 What changed in each version, newest first. HomeLab shows its version and this list in Settings > General.
 
+## 0.4.0 - 2026-12-23
+
+- Threats are sorted into categories, such as malware, scanning and file sharing, and grouped by device on the Security page.
+- Repeats of one threat share one alert that keeps count, instead of an alert for each.
+- Gateway events can be filtered by type, and have readable names.
+- Acknowledged alerts are hidden until you ask for them.
+
 ## 0.3.1 - 2026-12-23
 
 - Gateway events are read from UniFi's newer event log. Recent UniFi versions no longer have the old alarm list.

@@ -1,20 +1,33 @@
 "use client";
+import { useState } from "react";
 import { change, fmtTime, send, useApi, useSession, useSnapshot, type OpenAlert } from "@/lib/client";
-import { Badge, Button, Card, Loading, Page, severityTone, Table, Toggle } from "@/components/ui";
+import { Badge, Button, Card, Loading, Page, Select, severityTone, Table, Toggle } from "@/components/ui";
+import { groupThreats, listSome, THREATS } from "@/lib/threats";
+import type { SecurityEvent } from "@/lib/types";
+
+const KINDS: Record<SecurityEvent["kind"], string> = { ids: "Threat", firewall: "Firewall", wan: "Internet", wifi: "Wi-Fi", system: "System" };
+const typeOf = (e: SecurityEvent) => e.kind === "ids" ? THREATS[e.category ?? "other"].label : KINDS[e.kind];
 
 interface Known { mac: string; label: string; owner: string; trusted: boolean; firstSeen: string }
 
 export default function SecurityPage() {
   const { data: s, error } = useSnapshot(), { canOperate, timezone } = useSession();
   const { data: alerts } = useApi<OpenAlert[]>("/api/alerts", { refreshInterval: 10_000 }), { data: known } = useApi<Known[]>("/api/devices", { refreshInterval: 15_000 });
+  const [showAcked, setShowAcked] = useState(false), [type, setType] = useState("");
   if (!s) return <Loading error={error} />;
+  const threats = groupThreats(s.events), types = [...new Set(s.events.map(typeOf))].sort();
+  const shownEvents = types.includes(type) ? s.events.filter((e) => typeOf(e) === type) : s.events;
+  const shownAlerts = alerts?.filter((a) => showAcked || !a.ackAt);
   const ack = (id: string) => change(send("PUT", "/api/alerts", { id }), id === "all" ? "All alerts acknowledged" : "Alert acknowledged", "/api/alerts");
   const names = new Map(s.clients.map((c) => [c.mac, c.name]));
   return (
     <Page title="Security">
-      <Card title="Alerts" flush action={canOperate && s.openAlerts.length > 0 && <Button onClick={() => ack("all")}>Acknowledge all</Button>}>
-        <Table head={["Time", "Severity", "Alert", "Details", ""]} empty={!!alerts && !alerts.length && "No alerts yet."}>
-          {alerts?.map((a) => (
+      <Card title="Alerts" flush action={<div className="flex gap-2">
+        {alerts?.some((a) => a.ackAt) && <Button aria-pressed={showAcked} onClick={() => setShowAcked(!showAcked)}>{showAcked ? "Hide acknowledged" : "Show acknowledged"}</Button>}
+        {canOperate && s.openAlerts.length > 0 && <Button onClick={() => ack("all")}>Acknowledge all</Button>}
+      </div>}>
+        <Table head={["Time", "Severity", "Alert", "Details", ""]} empty={!!shownAlerts && !shownAlerts.length && (alerts?.length ? "No open alerts." : "No alerts yet.")}>
+          {shownAlerts?.map((a) => (
             <tr key={a.id} className={a.ackAt ? "text-muted" : ""}>
               <td className="tabular-nums">{fmtTime(a.createdAt, timezone)}</td><td><Badge tone={severityTone[a.severity]}>{a.severity}</Badge></td><td className="font-medium">{a.title}</td><td className="!whitespace-normal">{a.body}</td>
               <td className="text-right">{a.ackAt ? `By ${a.ackBy}` : canOperate && <Button onClick={() => ack(a.id)}>Acknowledge</Button>}</td>
@@ -22,10 +35,22 @@ export default function SecurityPage() {
           ))}
         </Table>
       </Card>
-      <Card title="Gateway events" flush>
+      <Card title="Threats by category" flush>
+        <Table head={["Category", "Device", "Other side", "Events", "Last seen", "Result"]} empty={!threats.length && (s.eventErrors.length ? "Nothing to show, because the events couldn't be read." : "No threats in the gateway's recent events.")}>
+          {threats.map((t) => (
+            <tr key={t.id}>
+              <td className="min-w-56 !whitespace-normal"><Badge tone={severityTone[t.severity]}>{THREATS[t.category].label}</Badge><span className="mt-1 block text-xs text-muted">{THREATS[t.category].hint}</span></td>
+              <td className="font-medium">{t.device || "Your network"}</td>
+              <td className="!whitespace-normal"><span className="text-muted">{t.outgoing ? "To" : "From"}</span> {listSome(t.others) || "unknown"}</td>
+              <td className="tabular-nums">{t.count}</td><td className="tabular-nums">{fmtTime(t.lastAt, timezone)}</td><td>{t.action}</td>
+            </tr>
+          ))}
+        </Table>
+      </Card>
+      <Card title="Gateway events" flush action={types.length > 1 && <Select className="w-48" aria-label="Show type" value={types.includes(type) ? type : ""} onChange={(e) => setType(e.target.value)}><option value="">All types</option>{types.map((t) => <option key={t}>{t}</option>)}</Select>}>
         {s.eventErrors.map((e) => <p key={e} role="alert" className="mx-4 my-3 rounded-md bg-bad-soft p-3"><span className="font-medium">Some events may be missing.</span> HomeLab couldn&apos;t read them from the gateway. {e}</p>)}
         <Table head={["Time", "Type", "Event", "Source", "Destination", "Action"]} empty={!s.events.length && (s.eventErrors.length ? "Nothing to show, because the events couldn't be read." : s.gateway.name ? "The gateway reported no recent events." : "Connect UniFi in Settings > Integrations to see its events.")}>
-          {s.events.map((e) => <tr key={e.id}><td className="tabular-nums">{fmtTime(e.at, timezone)}</td><td><Badge tone={severityTone[e.severity]}>{e.kind.toUpperCase()}</Badge></td><td className="!whitespace-normal">{e.message}</td><td className="font-mono text-xs">{e.source || "–"}</td><td className="font-mono text-xs">{e.destination || "–"}</td><td>{e.action}</td></tr>)}
+          {shownEvents.map((e) => <tr key={e.id}><td className="tabular-nums">{fmtTime(e.at, timezone)}</td><td><Badge tone={severityTone[e.severity]}>{typeOf(e)}</Badge></td><td className="!whitespace-normal">{e.message}{e.details && <details className="text-xs text-muted"><summary className="cursor-pointer">What UniFi sent</summary><ul className="break-all font-mono">{e.details.map((x) => <li key={x}>{x}</li>)}</ul></details>}</td><td className="font-mono text-xs">{e.source || "–"}</td><td className="font-mono text-xs">{e.destination || "–"}</td><td>{e.action}</td></tr>)}
         </Table>
       </Card>
       <Card title="Known devices" flush>

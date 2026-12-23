@@ -6,6 +6,7 @@ import { decrypt, encrypt, parseKey } from "@/lib/crypto";
 import { DemoLab } from "@/lib/demo";
 import { alarmKind, demuxDockerLog, explainError, logEvent } from "@/lib/integrations";
 import { ipAllowed, rateCount, rateHit, validateIpList } from "@/lib/net";
+import { categorize, groupThreats } from "@/lib/threats";
 import { totpAt, verifyTotp } from "@/lib/totp";
 import { changelog, parseChangelog, VERSION } from "@/lib/version";
 import { geometry, hierarchy } from "@/components/topology/geometry";
@@ -73,9 +74,25 @@ describe("UniFi alarms and connection errors", () => {
   });
   it("reads entries of the newer event log", () => {
     const threat = logEvent({ id: "1", key: "THREAT_BLOCKED_V3", category: "SECURITY", severity: "HIGH", timestamp: 1_700_000_000_000, message: "Threat from {SRC_IP}", parameters: { SRC_IP: { id: "203.0.113.7" }, DST_IP: { ip: "192.0.2.4" } } });
-    expect(threat).toEqual({ id: "1", at: "2023-11-14T22:13:20.000Z", kind: "ids", severity: "warning", message: "Threat from 203.0.113.7", source: "203.0.113.7", destination: "192.0.2.4", action: "blocked" });
-    expect(logEvent({ event: "NETWORK_WAN_FAILED", category: "INTERNET_AND_WAN", severity: "VERY_HIGH", timestamp: 1 })).toMatchObject({ id: "1-NETWORK_WAN_FAILED", kind: "wan", severity: "critical", message: "NETWORK_WAN_FAILED", action: "info" });
+    expect(threat).toMatchObject({ id: "1", at: "2023-11-14T22:13:20.000Z", kind: "ids", severity: "warning", message: "Threat from 203.0.113.7", source: "203.0.113.7", destination: "192.0.2.4", action: "blocked" });
+    expect(logEvent({ event: "NETWORK_WAN_FAILED", category: "INTERNET_AND_WAN", severity: "VERY_HIGH", timestamp: 1 })).toMatchObject({ id: "1-NETWORK_WAN_FAILED", kind: "wan", severity: "critical", message: "Network WAN failed", action: "info" });
     expect(logEvent({ key: "DEVICE_UNREACHABLE", category: "UNIFI_DEVICES", timestamp: 1, parameters: { DEVICE: { name: "Switch" } } })).toMatchObject({ kind: "system", source: "Switch" });
+  });
+  it("finds the rule name, but doesn't sort by device names", () => {
+    const at = { key: "THREAT_DETECTED_KNOWN_SOURCE_CLIENT", category: "SECURITY", severity: "VERY_HIGH", timestamp: 1 };
+    expect(logEvent({ ...at, parameters: { SRC_CLIENT: { name: "nas" }, X: { name: "ET P2P BitTorrent DHT ping request" } } })).toMatchObject({ category: "p2p", message: "ET P2P BitTorrent DHT ping request", source: "nas" });
+    const unknown = logEvent({ ...at, parameters: { SRC_CLIENT: { name: "port scanner" } } });
+    expect(unknown).toMatchObject({ category: "other", message: "Threat detected", action: "detected" });
+    expect(unknown.details).toContain("parameters.SRC_CLIENT.name: port scanner");
+  });
+  it("sorts threats", () => {
+    expect(["ET MALWARE Win32 Checkin", "ET EXPLOIT Log4j", "ET SCAN Nmap", "ET DROP Dshield Block Listed", "ET TOR Known Tor Exit", "ET INFO Observed DNS Query", "A Network Trojan was detected", "potential-corporate torrent", "monitor", ""].map((x) => categorize(x)))
+      .toEqual(["malware", "exploit", "scan", "reputation", "anonymizer", "policy", "malware", "p2p", "other", "other"]);
+  });
+  it("groups repeats by device and direction", () => {
+    const ev = (source: string, destination: string, severity: "warning" | "critical" = "warning") => ({ id: source + destination, at: "2026-01-01T00:00:00.000Z", kind: "ids" as const, severity, message: "m", source, destination, action: "detected" as const, category: "p2p" as const });
+    const g = groupThreats([ev("nas", "203.0.113.1"), ev("nas", "203.0.113.2", "critical"), ev("nas", "203.0.113.2"), ev("203.0.113.9", "192.168.1.5"), ev("203.0.113.9", "198.51.100.1")]);
+    expect(g.map((x) => [x.device, x.outgoing, x.count, x.others.length, x.severity])).toEqual([["nas", true, 3, 2, "critical"], ["192.168.1.5", false, 1, 1, "warning"], ["", false, 1, 1, "warning"]]);
   });
   it("says what to do, and keeps the code", () => {
     expect(explainError("unifi", { code: "DEPTH_ZERO_SELF_SIGNED_CERT" })).toMatch(/turn off "Verify the TLS certificate".*DEPTH_ZERO/);

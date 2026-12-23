@@ -7,6 +7,7 @@ import { DemoLab, demoMetric } from "./demo";
 import { collectors, type Conn, type Part } from "./integrations";
 import { raiseAlert } from "./notify";
 import { getSecret, getSetting } from "./settings";
+import { groupThreats, listSome, THREATS } from "./threats";
 import type { MetricPoint, Snapshot } from "./types";
 
 interface State {
@@ -146,10 +147,22 @@ async function detect(s: Snapshot) {
     if (other && other !== c.mac) await raiseAlert("intrusion", "critical", `Possible ARP spoofing on ${c.ip}`, `${other} and ${c.mac} both claim this address.`, `arp:${c.ip}`);
     byIp.set(c.ip, c.mac);
   }
-  // --- IDS / Wi-Fi events ---
-  for (const e of s.events) {
-    if (e.action === "blocked" && e.severity !== "critical") continue; // already stopped by the gateway: listed, but no alert for each one
-    if ((e.kind === "ids" || (e.kind === "wifi" && e.action !== "info")) && Date.now() - Date.parse(e.at) < 3_600_000 && !(await db.alert.findFirst({ where: { dedupeKey: `ev:${e.id}` } }))) {
+  // --- threats: one alert per kind and device, kept up to date while it's open ---
+  const recent = s.events.filter((e) => Date.now() - Date.parse(e.at) < 3_600_000);
+  for (const t of groupThreats(recent)) {
+    if (t.action === "blocked" && t.severity !== "critical") continue; // already stopped by the gateway: listed, but no alert
+    const key = `threat:${t.id}`, title = `${THREATS[t.category].label}: ${t.device || "your network"}`;
+    const body = `${t.count} ${t.count === 1 ? "event" : "events"} in the last hour${t.others.length ? `, ${t.outgoing ? "to" : "from"} ${listSome(t.others)}` : ""}. ${t.action === "blocked" ? "Blocked by the gateway." : "Detected, not blocked."}`;
+    // An acknowledged threat stays quiet for a day, unless it gets worse.
+    const last = await db.alert.findFirst({ where: { dedupeKey: key, OR: [{ ackAt: null }, { ackAt: { gt: new Date(Date.now() - 86_400_000) } }] }, orderBy: { createdAt: "desc" } });
+    const worse = last?.severity !== "critical" && t.severity === "critical";
+    if (last && !worse) { if (!last.ackAt && last.body !== body) await db.alert.update({ where: { id: last.id }, data: { body } }); continue; }
+    if (last && !last.ackAt) await db.alert.delete({ where: { id: last.id } }); // replaced by the more severe one below
+    await raiseAlert("intrusion", t.severity, title, body, key);
+  }
+  // --- Wi-Fi events ---
+  for (const e of recent) {
+    if (e.kind === "wifi" && e.action !== "info" && !(await db.alert.findFirst({ where: { dedupeKey: `ev:${e.id}` } }))) {
       await raiseAlert("intrusion", e.severity, e.message, `From ${e.source} to ${e.destination || "unknown"} (${e.action}).`, `ev:${e.id}`);
     }
   }

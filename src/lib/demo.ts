@@ -148,7 +148,7 @@ export class DemoLab {
       ports, cpu, memUsed: mem * M, startedAt: ago(60 * 24 * (2 + name.length)),
     }));
     this.events = [
-      { id: "e1", at: ago(14), kind: "ids", severity: "critical", message: "ET SCAN: port sweep across 38 ports", source: "203.0.113.77", destination: "198.51.100.24", action: "blocked" },
+      { id: "e1", at: ago(14), kind: "ids", severity: "critical", message: "ET SCAN: port sweep across 38 ports", source: "203.0.113.77", destination: "198.51.100.24", action: "blocked", category: "scan" },
       { id: "e2", at: ago(31), kind: "firewall", severity: "info", message: "IoT to LAN blocked by rule 'Isolate IoT'", source: "192.168.40.77", destination: "192.168.10.20", action: "dropped" },
       { id: "e3", at: ago(52), kind: "wifi", severity: "warning", message: "5 failed Wi-Fi sign-ins on 'Home'", source: "9a:31:0c:5e:22:10", destination: "AP Upstairs", action: "detected" },
       { id: "e4", at: ago(420), kind: "wan", severity: "warning", message: "WAN failover test: primary restored after 41 s", source: "WAN1", destination: "", action: "info" },
