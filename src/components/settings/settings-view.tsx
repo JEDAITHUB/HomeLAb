@@ -2,7 +2,7 @@
 import { Copy, Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { mutate } from "swr";
-import { change, fmtAgo, fmtTime, send, toast, useApi, useSession } from "@/lib/client";
+import { change, copyText, fmtAgo, fmtTime, send, toast, useApi, useSession } from "@/lib/client";
 import { Badge, Button, Card, Drawer, Field, IconButton, Input, Loading, Page, Segmented, Select, Status, Table, Toggle } from "../ui";
 
 interface General { siteName: string; timezone: string; retentionDays: number; maintenance: boolean; demoMode: boolean }
@@ -141,7 +141,7 @@ function McpTab({ d }: { d: SettingsData }) {
     <div className="space-y-4">
       <Card title="Access tokens" flush>
         <p className="px-4 pb-3 text-muted">MCP address: <code className="font-mono text-ink">{window.location.origin}/api/mcp</code>. Setup steps for each client are in docs/MCP_SETUP.md.</p>
-        {fresh && <div className="mx-4 mb-4 rounded-md bg-good-soft p-3"><p className="font-medium">Copy this token now. It won&apos;t be shown again.</p><div className="mt-2 flex items-center gap-2"><code className="min-w-0 flex-1 break-all font-mono text-xs">{fresh}</code><Button onClick={() => navigator.clipboard ? navigator.clipboard.writeText(fresh).then(() => toast("Token copied"), () => toast("Select the token and copy it by hand", true)) : toast("Select the token and copy it by hand", true)}><Copy size={14} />Copy</Button><Button onClick={() => setFresh("")}>Done</Button></div></div>}
+        {fresh && <div className="mx-4 mb-4 rounded-md bg-good-soft p-3"><p className="font-medium">Copy this token now. It won&apos;t be shown again.</p><div className="mt-2 flex items-center gap-2"><code className="min-w-0 flex-1 break-all font-mono text-xs">{fresh}</code><Button onClick={async () => (await copyText(fresh)) ? toast("Token copied") : toast("Select the token and copy it by hand", true)}><Copy size={14} />Copy</Button><Button onClick={() => setFresh("")}>Done</Button></div></div>}
         <form className="grid items-end gap-3 px-4 pb-4 sm:grid-cols-[1fr_1fr_auto_auto]" onSubmit={async (e) => { const el = e.currentTarget, f = form(e), r = await change(send<{ token: string; message?: string }>("POST", "/api/tokens", { name: f.name, ipAllowlist: f.ips ?? "", canWrite: write }), "Token created", "/api/tokens"); if (r) { setFresh(r.token); el.reset(); } }}>
           <Field label="Name"><Input name="name" required maxLength={60} placeholder="Claude Desktop" /></Field><Field label="Allowed IPs or ranges"><Input name="ips" placeholder="Any, or 192.168.1.0/24" /></Field>
           <div className="flex h-9 items-center gap-2"><Toggle label="Allow changes" checked={write} onChange={setWrite} />Allow changes</div><Button type="submit" variant="primary" className="h-9">Create token</Button>

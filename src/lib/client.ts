@@ -29,6 +29,27 @@ export function toast(text: string, bad = false) {
   window.dispatchEvent(new CustomEvent<Toast>("homelab-toast", { detail: { id: ++toastId, text, bad } }));
 }
 
+/** Copies text. Browsers only offer the clipboard API on https and localhost, so plain http falls back to a hidden field. */
+export async function copyText(text: string): Promise<boolean> {
+  if (navigator.clipboard) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* refused: try the fallback */ }
+  }
+  const focused = document.activeElement, el = document.createElement("textarea");
+  el.value = text;
+  el.readOnly = true; // keeps phone keyboards closed
+  el.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+  document.body.append(el);
+  try {
+    el.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    el.remove();
+    if (focused instanceof HTMLElement) focused.focus();
+  }
+}
+
 /** Sends a change, shows the outcome, and refreshes what it affects. Returns null on failure. */
 export async function change<T extends { message?: string }>(p: Promise<T>, ok?: string, ...reload: string[]): Promise<T | null> {
   try {
