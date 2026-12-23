@@ -16,19 +16,19 @@ export type ThreatCategory = keyof typeof THREATS;
 
 /** Suricata rule groups, the word after "ET" in names like "ET P2P BitTorrent DHT ping request". */
 const GROUPS: [ThreatCategory, RegExp][] = [
-  ["malware", /^(MALWARE|MOBILE_MALWARE|TROJAN|CNC|COINMINER|WORM|PHISHING|CURRENT_EVENTS|JA3)$/],
+  ["malware", /^(MALWARE|MOBILE_MALWARE|TROJAN|CNC|BOTCC|COINMINER|WORM|PHISHING|CURRENT_EVENTS|JA3)$/],
   ["exploit", /^(EXPLOIT|EXPLOIT_KIT|WEB_SERVER|WEB_SPECIFIC_APPS|WEB_CLIENT|SHELLCODE|ATTACK_RESPONSE|SQL|ACTIVEX|NETBIOS|RPC)$/],
   ["scan", /^SCAN$/], ["reputation", /^(DROP|CINS|COMPROMISED|DSHIELD|3CORESEC|THREATVIEW)$/], ["dos", /^DOS$/], ["p2p", /^P2P$/], ["anonymizer", /^TOR$/],
   ["policy", /^(POLICY|INFO|HUNTING|GAMES|CHAT|DNS|USER_AGENTS|ADWARE_PUP|REMOTE_ACCESS|DYN_DNS|FILE_SHARING)$/],
 ];
 const WORDS: [ThreatCategory, RegExp][] = [
-  ["malware", /\b(malware|trojan|botnet|ransomware|spyware|worms?|virus|coin ?miner|command and control|c2|cnc|phishing)\b/],
+  ["malware", /\b(malware|trojan|botnet|ransomware|spyware|worms?|virus|coin ?miner|command and control|c2|cnc|botcc|phishing)\b/],
   ["exploit", /\b(exploits?|shellcode|injection|code execution|privilege gain|web application attack)\b/],
   ["scan", /\b(scan|scanner|scanning|port ?scan|sweep|brute force|honeypot|reconnaissance|information leak)\b/],
   ["p2p", /\b(p2p|peer to peer|(bit)?torrents?)\b/],
   ["anonymizer", /\b(tor|vpn|proxy|anonymi[sz]ers?)\b/],
   ["dos", /\b(d?dos|denial of service|flood)\b/],
-  ["reputation", /\b(reputation|blocklist|compromised|dshield|spamhaus|cins)\b/],
+  ["reputation", /\b(reputation|blocklist|compromised|dshield|spamhaus|cins|ciarmy)\b/],
   ["policy", /\b(policy|suspicious|unusual|bad traffic|not suspicious)\b/],
 ];
 

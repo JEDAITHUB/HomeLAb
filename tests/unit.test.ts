@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { decrypt, encrypt, parseKey } from "@/lib/crypto";
 import { DemoLab } from "@/lib/demo";
-import { alarmKind, demuxDockerLog, explainError, logEvent } from "@/lib/integrations";
+import { alarmKind, demuxDockerLog, explainError, logEvent, nameThreats } from "@/lib/integrations";
 import { ipAllowed, rateCount, rateHit, validateIpList } from "@/lib/net";
 import { categorize, groupThreats } from "@/lib/threats";
 import { totpAt, verifyTotp } from "@/lib/totp";
@@ -84,6 +84,20 @@ describe("UniFi alarms and connection errors", () => {
     const unknown = logEvent({ ...at, parameters: { SRC_CLIENT: { name: "port scanner" } } });
     expect(unknown).toMatchObject({ category: "other", message: "Threat detected", action: "detected" });
     expect(unknown.details).toContain("parameters.SRC_CLIENT.name: port scanner");
+  });
+  it("takes threat names from the closest matching traffic flow", () => {
+    const at = 1_700_000_000_000, log = (ip: string) => logEvent({ id: ip, key: "THREAT_DETECTED_KNOWN_SOURCE_CLIENT", category: "SECURITY", severity: "VERY_HIGH", timestamp: at, message_raw: "A network intrusion attempt from {SRC_CLIENT} to {DST_IP} has been detected.", parameters: { SRC_CLIENT: { id: "aa:bb", name: "nas a:bb" }, DST_IP: { id: ip, name: ip } } });
+    const flow = (ip: string, time: number, signature: string) => ({ time, source: { ip: "192.168.1.9" }, destination: { ip }, ips: { signature, category_name: "x" } });
+    const flows = [flow("203.0.113.1", at + 300_000, "ET SCAN Nmap"), flow("203.0.113.1", at + 1000, "ET P2P BitTorrent DHT"), flow("203.0.113.2", at + 3_600_000, "ET MALWARE Old")];
+    const [near, late, none] = nameThreats(["203.0.113.1", "203.0.113.2", "203.0.113.3"].map(log), flows);
+    expect(near).toMatchObject({ category: "p2p", message: "ET P2P BitTorrent DHT", details: undefined });
+    expect([late.category, none.category]).toEqual(["other", "other"]);
+    expect(late.details?.join()).toContain("No matching traffic flow among 3");
+    expect(none.details?.join()).not.toContain("No matching");
+  });
+  it("shows a device by its name in the client list", () => {
+    const names = new Map([["aa:bb", "nas"], ["192.168.1.9", "nas"]]), e = { key: "THREAT_DETECTED_V3", timestamp: 1 };
+    expect([{ SRC_CLIENT: { id: "aa:bb", name: "nas a:bb" } }, { SRC_IP: { id: "192.168.1.9", name: "192.168.1.9" } }].map((parameters) => logEvent({ ...e, parameters }, names).source)).toEqual(["nas", "nas"]);
   });
   it("sorts threats", () => {
     expect(["ET MALWARE Win32 Checkin", "ET EXPLOIT Log4j", "ET SCAN Nmap", "ET DROP Dshield Block Listed", "ET TOR Known Tor Exit", "ET INFO Observed DNS Query", "A Network Trojan was detected", "potential-corporate torrent", "monitor", ""].map((x) => categorize(x)))

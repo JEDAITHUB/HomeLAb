@@ -80,6 +80,15 @@ const uf = (conn: Conn) => {
       if (!Array.isArray(r?.data)) throw new Error(`${conn.name}: UniFi's event log answered in a format HomeLab doesn't know`);
       return r.data;
     },
+    /** Reads connections that matched an intrusion rule. Only these carry the rule's name. Also a POST that changes nothing. */
+    async threatFlows(from: number): Promise<J[]> {
+      const lists = ["risk", "action", "direction", "protocol", "policy", "service", "source_host", "source_mac", "source_ip", "source_port", "source_network_id", "source_domain", "source_zone_id", "source_region",
+        "destination_host", "destination_mac", "destination_ip", "destination_port", "destination_network_id", "destination_domain", "destination_zone_id", "destination_region", "in_network_id", "out_network_id", "next_ai_query", "except_for"];
+      const body = { ...Object.fromEntries(lists.map((k) => [k, []])), policy_type: ["INTRUSION_PREVENTION"], search_text: "", skip_count: false, timestampFrom: from, timestampTo: Date.now(), pageNumber: 0, pageSize: 100 };
+      const r = await getJson(conn, `/proxy/network/v2/api/site/${site}/traffic-flows`, { method: "POST", headers, body: JSON.stringify(body) });
+      if (!Array.isArray(r?.data)) throw new Error("UniFi's traffic flows came in a format HomeLab doesn't know");
+      return r.data;
+    },
   };
 };
 const bandOf = (radio: string): WifiBand["band"] => (radio === "ng" ? "2.4" : radio === "6e" ? "6" : "5");
@@ -120,12 +129,14 @@ function readable(key: string): string {
 }
 
 /** An entry of the newer log, such as { key: "THREAT_BLOCKED_V3", category: "SECURITY", severity: "HIGH", parameters: {…} }. */
-export function logEvent(e: J): SecurityEvent {
+export function logEvent(e: J, names = new Map<string, string>()): SecurityEvent {
   const key = String(e.key ?? e.event ?? ""), p: J = e.parameters ?? {};
   const kind = /THREAT|HONEYPOT|(^|_)(IPS|IDS)(_|$)/i.test(key) ? "ids" as const : e.category === "SECURITY" || /FIREWALL|TRAFFIC_BLOCKED/i.test(key) ? "firewall" as const
     : e.category === "INTERNET_AND_WAN" || /(^|_)WAN(_|$)/i.test(key) ? "wan" as const : "system" as const;
   const text = (v: J): string => (v && typeof v === "object" ? String(v.ip ?? v.name ?? v.id ?? "") : String(v ?? ""));
-  const first = (...names: string[]) => names.map((n) => text(p[n])).find(Boolean) ?? "";
+  // The same device can be logged by address or by a decorated name, so use its name in the client list.
+  const who = (v: J) => names.get(v?.id) ?? names.get(v?.ip) ?? names.get(text(v)) ?? text(v);
+  const first = (...keys: string[]) => keys.map((k) => who(p[k])).find(Boolean) ?? "";
   // Ubiquiti doesn't document where the rule name is, so look for text that reads like one. Device names are left out: they could contain any word.
   const all = kind === "ids" ? leaves(e) : [];
   const about = all.filter(([k, v]) => /[a-z]/i.test(v) && !/^[0-9a-f-]{12,}$/i.test(v) && !/(^|\.)(SRC|DST|CLIENT|DEVICE)/i.test(k));
@@ -134,8 +145,8 @@ export function logEvent(e: J): SecurityEvent {
   const category = categorize(rule, ...about.filter(([k]) => k.startsWith("parameters.")).map(([, v]) => v), e.message, key);
   return {
     id: String(e.id ?? `${e.timestamp}-${key}`), at: new Date(num(e.timestamp)).toISOString(), kind,
-    severity: e.severity === "VERY_HIGH" ? "critical" : e.severity === "HIGH" || e.severity === "MEDIUM" ? "warning" : "info",
-    message: String(e.message || rule || readable(key) || "Event").replace(/\{(\w+)\}/g, (all, n) => text(p[n]) || all),
+    severity: e.severity === "VERY_HIGH" || e.severity === "CRITICAL" ? "critical" : e.severity === "HIGH" || e.severity === "MEDIUM" ? "warning" : "info",
+    message: String(e.message || rule || (kind !== "ids" && e.message_raw) || readable(key) || "Event").replace(/\{(\w+)\}/g, (all, n) => who(p[n]) || all),
     source: first("SRC_IP", "SRC_CLIENT", "CLIENT", "DEVICE"), destination: first("DST_IP", "DST_CLIENT"),
     action: /BLOCKED/i.test(key) ? "blocked" : kind === "ids" || kind === "firewall" ? "detected" : "info",
     ...(kind === "ids" ? { category } : {}),
@@ -143,14 +154,44 @@ export function logEvent(e: J): SecurityEvent {
   };
 }
 
+/** Newer versions leave the threat's name out of the event log. Finds it in the closest traffic flow between the same addresses. */
+export function nameThreats(events: SecurityEvent[], flows: J[]): SecurityEvent[] {
+  const isIp = (s: string) => /^\d+\.\d+\.\d+\.\d+$|:.*:/.test(s);
+  let sampled = false;
+  return events.map((e) => {
+    if (e.kind !== "ids" || e.category !== "other") return e;
+    const ips = [e.source, e.destination].filter(isIp), at = Date.parse(e.at);
+    const flow = flows.filter((f) => ips.length && ips.every((ip) => f.source?.ip === ip || f.destination?.ip === ip) && Math.abs(num(f.time) - at) < 600_000)
+      .sort((a, b) => Math.abs(num(a.time) - at) - Math.abs(num(b.time) - at))[0];
+    const ids: J = flow?.ips ?? {}, policy: J = (Array.isArray(flow?.policies) ? flow.policies : []).find((x: J) => x?.ips_category) ?? {};
+    const group = ids.category_name ?? ids.ips_category ?? policy.ips_category;
+    const name = [ids.signature, ids.advanced_information, group].find((x) => typeof x === "string" && x && !/^https?:/.test(x));
+    const category = categorize(name, group, ids.signature_class);
+    if (category !== "other") return { ...e, category, message: name ?? e.message, details: undefined };
+    // One sample is enough to see why the name is missing.
+    const sample = sampled ? [] : flow ? leaves(flow, "flow").map(([k, v]) => `${k}: ${v}`) : [`No matching traffic flow among ${flows.length}`, ...(flows[0] ? leaves(flows[0], "flow").map(([k, v]) => `${k}: ${v}`) : [])];
+    sampled = true;
+    return { ...e, message: name ?? e.message, details: [...(e.details ?? []), ...sample.slice(0, 80)] };
+  });
+}
+
 /** Newer UniFi versions have an event log and no alarm list; older ones have only the list. */
-async function unifiEvents(api: ReturnType<typeof uf>): Promise<SecurityEvent[]> {
+async function unifiEvents(api: ReturnType<typeof uf>, stas: Promise<J[]>): Promise<SecurityEvent[]> {
   type E = Error & { status?: number };
   try {
     // Client and audit entries are left out: they are about 99% of the log. A version that doesn't know a category answers 400.
     // Security is asked for on its own, so a burst of threats can't push the other events out.
     const [security, rest] = await Promise.all([api.log(["SECURITY"]), api.log(["INTERNET_AND_WAN", "UNIFI_DEVICES", "POWER"]).catch((e: E) => { if (e.status === 400) return [] as J[]; throw e; })]);
-    return [...security, ...rest].map(logEvent).sort((a, b) => b.at.localeCompare(a.at));
+    const names = new Map((await stas).flatMap((s): [string, string][] => { const n = s.name || s.hostname || s.oui || s.mac; return s.ip ? [[s.mac, n], [s.ip, n]] : [[s.mac, n]]; }));
+    // Match by address first; names replace addresses afterwards.
+    let raw = security.map((e) => logEvent(e));
+    const unnamed = raw.filter((e) => e.kind === "ids" && e.category === "other");
+    if (unnamed.length) {
+      try { raw = nameThreats(raw, await api.threatFlows(Math.min(...unnamed.map((e) => Date.parse(e.at))) - 600_000)); }
+      catch (e) { const why = `Couldn't read the threat's name: ${(e as Error).message}`; raw = raw.map((x) => (x.details ? { ...x, details: [why, ...x.details] } : x)); }
+    }
+    const named = raw.map((e, i) => { const n = logEvent(security[i], names); return { ...e, source: n.source, destination: n.destination }; });
+    return [...named, ...rest.map((e) => logEvent(e, names))].sort((a, b) => b.at.localeCompare(a.at));
   } catch (e) {
     try { return (await api.get("stat/alarm?_limit=100")).map(alarmEvent); } catch { throw e; }
   }
@@ -158,9 +199,10 @@ async function unifiEvents(api: ReturnType<typeof uf>): Promise<SecurityEvent[]>
 
 async function unifiCollect(conn: Conn): Promise<Part> {
   const api = uf(conn), eventErrors: string[] = [];
+  const staList = api.get("stat/sta");
   const [rawDevices, stas, health, networks, events] = await Promise.all([
-    api.get("stat/device"), api.get("stat/sta"), api.get("stat/health"), api.get("rest/networkconf"),
-    unifiEvents(api).catch((e: Error) => { eventErrors.push(e.message); return [] as SecurityEvent[]; }),
+    api.get("stat/device"), staList, api.get("stat/health"), api.get("rest/networkconf"),
+    unifiEvents(api, staList).catch((e: Error) => { eventErrors.push(e.message); return [] as SecurityEvent[]; }),
   ]);
   const idByMac = new Map<string, string>(rawDevices.map((d) => [d.mac, `u-${d.mac}`]));
   const vlanOf = new Map<string, number>(networks.map((n) => [n._id, num(n.vlan, 1)]));

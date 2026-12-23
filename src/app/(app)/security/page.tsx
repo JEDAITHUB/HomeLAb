@@ -13,7 +13,7 @@ interface Known { mac: string; label: string; owner: string; trusted: boolean; f
 export default function SecurityPage() {
   const { data: s, error } = useSnapshot(), { canOperate, timezone } = useSession();
   const { data: alerts } = useApi<OpenAlert[]>("/api/alerts", { refreshInterval: 10_000 }), { data: known } = useApi<Known[]>("/api/devices", { refreshInterval: 15_000 });
-  const [showAcked, setShowAcked] = useState(false), [type, setType] = useState("");
+  const [showAcked, setShowAcked] = useState(false), [type, setType] = useState(""), [showEvents, setShowEvents] = useState(false);
   if (!s) return <Loading error={error} />;
   const threats = groupThreats(s.events), types = [...new Set(s.events.map(typeOf))].sort();
   const shownEvents = types.includes(type) ? s.events.filter((e) => typeOf(e) === type) : s.events;
@@ -22,8 +22,12 @@ export default function SecurityPage() {
   const names = new Map(s.clients.map((c) => [c.mac, c.name]));
   return (
     <Page title="Security">
-      <Card title="Threats by category" flush>
-        <Table head={["Category", "Device", "Other side", "Events", "Last seen", "Result"]} empty={!threats.length && (s.eventErrors.length ? "Nothing to show, because the events couldn't be read." : "No threats in the gateway's recent events.")}>
+      <Card title="Threats by category" flush action={s.events.length > 0 && <div className="flex gap-2">
+        {showEvents && types.length > 1 && <Select className="w-48" aria-label="Show type" value={types.includes(type) ? type : ""} onChange={(e) => setType(e.target.value)}><option value="">All types</option>{types.map((t) => <option key={t}>{t}</option>)}</Select>}
+        <Button aria-expanded={showEvents} onClick={() => setShowEvents(!showEvents)}>{showEvents ? "Hide events" : `Show all ${s.events.length} events`}</Button>
+      </div>}>
+        {s.eventErrors.map((e) => <p key={e} role="alert" className="mx-4 my-3 rounded-md bg-bad-soft p-3"><span className="font-medium">Some events may be missing.</span> HomeLab couldn&apos;t read them from the gateway. {e}</p>)}
+        <Table head={["Category", "Device", "Other side", "Events", "Last seen", "Result"]} empty={!threats.length && (s.eventErrors.length ? "Nothing to show, because the events couldn't be read." : s.gateway.name ? "No threats in the gateway's recent events." : "Connect UniFi in Settings > Integrations to see threats.")}>
           {threats.map((t) => (
             <tr key={t.id}>
               <td className="min-w-56 !whitespace-normal"><Badge tone={severityTone[t.severity]}>{THREATS[t.category].label}</Badge><span className="mt-1 block text-xs text-muted">{THREATS[t.category].hint}</span></td>
@@ -33,6 +37,9 @@ export default function SecurityPage() {
             </tr>
           ))}
         </Table>
+        {showEvents && s.events.length > 0 && <div className="border-t-4 border-line"><Table head={["Time", "Type", "Event", "Source", "Destination", "Action"]}>
+          {shownEvents.map((e) => <tr key={e.id}><td className="tabular-nums">{fmtTime(e.at, timezone)}</td><td><Badge tone={severityTone[e.severity]}>{typeOf(e)}</Badge></td><td className="!whitespace-normal">{e.message}{e.details && <details className="text-xs text-muted"><summary className="cursor-pointer">What UniFi sent</summary><ul className="break-all font-mono">{e.details.map((x) => <li key={x}>{x}</li>)}</ul></details>}</td><td className="font-mono text-xs">{e.source || "–"}</td><td className="font-mono text-xs">{e.destination || "–"}</td><td>{e.action}</td></tr>)}
+        </Table></div>}
       </Card>
       <Card title="Alerts" flush action={<div className="flex gap-2">
         {alerts?.some((a) => a.ackAt) && <Button aria-pressed={showAcked} onClick={() => setShowAcked(!showAcked)}>{showAcked ? "Hide acknowledged" : "Show acknowledged"}</Button>}
@@ -45,12 +52,6 @@ export default function SecurityPage() {
               <td className="text-right">{a.ackAt ? `By ${a.ackBy}` : canOperate && <Button onClick={() => ack(a.id)}>Acknowledge</Button>}</td>
             </tr>
           ))}
-        </Table>
-      </Card>
-      <Card title="Gateway events" flush action={types.length > 1 && <Select className="w-48" aria-label="Show type" value={types.includes(type) ? type : ""} onChange={(e) => setType(e.target.value)}><option value="">All types</option>{types.map((t) => <option key={t}>{t}</option>)}</Select>}>
-        {s.eventErrors.map((e) => <p key={e} role="alert" className="mx-4 my-3 rounded-md bg-bad-soft p-3"><span className="font-medium">Some events may be missing.</span> HomeLab couldn&apos;t read them from the gateway. {e}</p>)}
-        <Table head={["Time", "Type", "Event", "Source", "Destination", "Action"]} empty={!s.events.length && (s.eventErrors.length ? "Nothing to show, because the events couldn't be read." : s.gateway.name ? "The gateway reported no recent events." : "Connect UniFi in Settings > Integrations to see its events.")}>
-          {shownEvents.map((e) => <tr key={e.id}><td className="tabular-nums">{fmtTime(e.at, timezone)}</td><td><Badge tone={severityTone[e.severity]}>{typeOf(e)}</Badge></td><td className="!whitespace-normal">{e.message}{e.details && <details className="text-xs text-muted"><summary className="cursor-pointer">What UniFi sent</summary><ul className="break-all font-mono">{e.details.map((x) => <li key={x}>{x}</li>)}</ul></details>}</td><td className="font-mono text-xs">{e.source || "–"}</td><td className="font-mono text-xs">{e.destination || "–"}</td><td>{e.action}</td></tr>)}
         </Table>
       </Card>
       <Card title="Known devices" flush>

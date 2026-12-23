@@ -244,6 +244,7 @@ try {
           res.end(JSON.stringify({ data: log ?? [] }));
         }); return;
       }
+      if (u.endsWith("/v2/api/site/default/traffic-flows")) { q.resume(); q.on("end", () => res.end(JSON.stringify({ data: (log ?? []).map((e) => ({ id: `f${e.id}`, time: e.timestamp + 500, source: { ip: "10.0.0.50" }, destination: { ip: e.parameters.DST_IP.ip }, ips: { signature: "ET P2P BitTorrent ping" } })) }))); return; }
       if (q.method === "POST") { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { posts.push(`${u} ${b}`); res.end("{}"); }); return; }
       if (q.headers["x-api-key"] === "wrong") { res.statusCode = 401; res.end("{}"); return; }
       res.statusCode = u in json ? 200 : 404; res.setHeader("content-type", "application/json"); res.end(JSON.stringify(json[u] ?? {}));
@@ -269,20 +270,20 @@ try {
     assert.equal(broken.events.length, 0);
     assert.match(broken.eventErrors[0], /HTTP 404/);
     assert.equal(broken.clients.length, 1);
-    const hit = (id, key, severity = "HIGH") => ({ id, key, category: "SECURITY", severity, timestamp: Date.now() - Number(id), parameters: { SRC_CLIENT: { name: "nas" }, DST_IP: { ip: `203.0.113.${id}` }, SIGNATURE: { name: "ET P2P BitTorrent ping" } } });
+    const hit = (id, key, severity = "HIGH") => ({ id, key, category: "SECURITY", severity, timestamp: Date.now() - Number(id), parameters: { SRC_CLIENT: { id: "aa:00:00:00:00:09", name: "pc 00:09" }, DST_IP: { ip: `203.0.113.${id}` } } });
     log = [hit("1", "THREAT_BLOCKED_V3"), hit("2", "THREAT_DETECTED"), hit("3", "THREAT_DETECTED")];
     assert.equal((await act("sync", {})).status, 200);
     const newer = await snap();
     assert.deepEqual(newer.eventErrors, []);
     assert.deepEqual(newer.events.map((e) => `${e.kind} ${e.action}`), ["ids blocked", "ids detected", "ids detected"]);
     const threats = async () => (await snap()).openAlerts.filter((a) => a.event === "intrusion").map((a) => `${a.severity} ${a.title} ${a.body.split(",")[0]}`);
-    assert.deepEqual(await threats(), ["warning File sharing: nas 2 events in the last hour"]);
+    assert.deepEqual(await threats(), ["warning File sharing: pc 2 events in the last hour"]);
     log.push(hit("4", "THREAT_DETECTED")); await act("sync", {});
-    assert.deepEqual(await threats(), ["warning File sharing: nas 3 events in the last hour"], "repeats update the open alert");
+    assert.deepEqual(await threats(), ["warning File sharing: pc 3 events in the last hour"], "repeats update the open alert");
     await admin.call("PUT", "/api/alerts", { id: "all" }); await act("sync", {});
     assert.deepEqual(await threats(), [], "an acknowledged threat stays quiet");
     log.push(hit("5", "THREAT_DETECTED", "VERY_HIGH")); await act("sync", {});
-    assert.deepEqual(await threats(), ["critical File sharing: nas 4 events in the last hour"], "unless it gets worse");
+    assert.deepEqual(await threats(), ["critical File sharing: pc 4 events in the last hour"], "unless it gets worse");
     assert.deepEqual((await admin.call("GET", "/api/integrations")).body.map((i) => i.lastError), [null, null, null, null]);
     assert.equal(s.source, "live");
     assert.equal(s.gateway.ip, "10.0.0.1");

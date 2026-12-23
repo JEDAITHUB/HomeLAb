@@ -14,7 +14,7 @@ HomeLab uses an API key against a UniFi OS console, such as a Dream Machine or C
 
 The Security page shows the newest 100 security events and the newest 100 internet, device and power events from the last 7 days of UniFi's event log, or the alarm list on older versions. If neither can be read, the page says so. Threats UniFi already blocked are listed there, but only the most severe also raise an alert.
 
-Threats are sorted into categories by the name of the rule that matched, and repeats from one device share one alert. After you acknowledge it, that alert stays quiet for a day unless the threat becomes critical. Threats marked "Unidentified threat" show what UniFi sent.
+Threats are sorted into categories by the name of the rule that matched. Newer UniFi versions leave that name out of the event log, so HomeLab looks for it in the traffic flows. **Show all events** opens the full list. For each category, repeats from one device share one alert. After you acknowledge it, that alert stays quiet for a day unless the threat becomes critical. Threats marked "Unidentified threat" show what UniFi sent.
 
 The key has the rights of the account that made it. HomeLab uses it to read devices, clients and alarms, and to block clients, cycle PoE and start a speed test when someone asks.
 

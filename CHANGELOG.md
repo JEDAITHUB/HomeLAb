@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. HomeLab shows its version and this list in Settings > General.
 
+## 0.5.0 - 2026-12-23
+
+- Threats get their real name and category from UniFi's traffic flows, because newer UniFi versions leave them out of the event log.
+- The Security page shows only Threats by category. The full event list opens when you ask for it.
+- A device that UniFi logs under several names is shown once, by its name in the client list.
+
 ## 0.4.1 - 2026-12-23
 
 - Threats by category is at the top of the Security page, so a long list of alerts can't push it out of sight.
