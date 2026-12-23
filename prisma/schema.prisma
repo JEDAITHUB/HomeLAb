@@ -1,0 +1,256 @@
+// HomeLab database schema.
+// Enum-like columns are plain strings, validated with Zod in the app, so the
+// schema stays portable between SQLite and PostgreSQL.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ---------- Identity ----------
+
+model User {
+  id            String         @id @default(cuid())
+  username      String         @unique
+  displayName   String         @default("")
+  passwordHash  String
+  role          String // super_admin | operator | viewer
+  disabled      Boolean        @default(false)
+  totpEnabled   Boolean        @default(false)
+  totpSecretEnc String?
+  totpLastStep  Int            @default(0) // blocks replay of a used code
+  createdAt     DateTime       @default(now())
+  lastLoginAt   DateTime?
+  sessions      Session[]
+  conversations Conversation[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ip        String   @default("")
+  userAgent String   @default("")
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model AuditLog {
+  id     Int      @id @default(autoincrement())
+  at     DateTime @default(now())
+  actor  String // username, "mcp:<token name>" or "system"
+  source String // ui | chat | mcp | system
+  action String
+  target String   @default("")
+  detail String   @default("")
+  ok     Boolean  @default(true)
+  ip     String   @default("")
+
+  @@index([at])
+}
+
+// ---------- Configuration ----------
+
+model Setting {
+  key   String @id
+  value String // JSON
+}
+
+/// AES-256-GCM ciphertext only. Never returned by any API.
+model Secret {
+  key        String   @id
+  ciphertext String
+  updatedAt  DateTime @updatedAt
+}
+
+model Integration {
+  id         String    @id @default(cuid())
+  type       String // unifi | proxmox | docker | adguard | pihole
+  name       String
+  url        String
+  config     String    @default("{}") // JSON, non-secret options
+  verifyTls  Boolean   @default(true)
+  enabled    Boolean   @default(true)
+  lastSyncAt DateTime?
+  lastError  String?
+}
+
+model McpToken {
+  id          String    @id @default(cuid())
+  name        String
+  tokenHash   String    @unique
+  prefix      String
+  canWrite    Boolean   @default(false)
+  ipAllowlist String    @default("") // comma separated IPs / CIDRs, empty = any
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+}
+
+// ---------- Topology ----------
+
+model NodePosition {
+  deviceId String @id
+  x        Float
+  y        Float
+}
+
+/// Manual cables, plus notes attached to auto-discovered ones (same id).
+model Cable {
+  id        String   @id @default(cuid())
+  aDevice   String
+  aPort     String
+  bDevice   String
+  bPort     String
+  media     String   @default("copper") // copper | fiber
+  patchPort Int?
+  note      String   @default("")
+  manual    Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+}
+
+model PortOverride {
+  deviceId String
+  port     String
+  label    String @default("")
+
+  @@id([deviceId, port])
+}
+
+model DeviceImage {
+  deviceId String @id
+  file     String
+  mime     String
+}
+
+// ---------- Security ----------
+
+model KnownDevice {
+  mac       String   @id
+  label     String   @default("")
+  owner     String   @default("")
+  trusted   Boolean  @default(false)
+  firstSeen DateTime @default(now())
+  demo      Boolean  @default(false)
+}
+
+model Alert {
+  id        String    @id @default(cuid())
+  event     String
+  severity  String // info | warning | critical
+  title     String
+  body      String    @default("")
+  dedupeKey String
+  demo      Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  ackAt     DateTime?
+  ackBy     String?
+
+  @@index([createdAt])
+  @@index([dedupeKey, ackAt])
+}
+
+// ---------- Monitoring ----------
+
+model MetricSample {
+  ts          DateTime @id
+  downBps     Float
+  upBps       Float
+  latencyMs   Float
+  lossPct     Float
+  connections Int
+}
+
+model ServiceCheck {
+  id        String    @id @default(cuid())
+  name      String
+  kind      String // ping | http | tcp
+  target    String
+  enabled   Boolean   @default(true)
+  status    String    @default("unknown") // up | down | unknown
+  latencyMs Float?
+  detail    String    @default("")
+  checkedAt DateTime?
+}
+
+/// What the user decided about an update. Pending updates come from collectors.
+model UpdateReview {
+  updateKey String   @id // "<update id>@<available version>"
+  state     String // reviewed | muted
+  by        String
+  at        DateTime @default(now())
+}
+
+// ---------- Notifications ----------
+
+model NotificationChannel {
+  id          String  @id @default(cuid())
+  type        String // whatsapp | webhook
+  name        String
+  config      String  @default("{}")
+  minSeverity String  @default("info")
+  enabled     Boolean @default(true)
+}
+
+model MuteWindow {
+  id       String   @id @default(cuid())
+  name     String
+  startsAt DateTime
+  endsAt   DateTime
+  repeat   String   @default("none") // none | daily | weekly
+}
+
+// ---------- AI ----------
+
+/// Indexed by the memory_fts virtual table (see the memory_fts migration).
+model Memory {
+  id        String   @id @default(cuid())
+  content   String
+  tags      String   @default("") // comma separated
+  pinned    Boolean  @default(false)
+  source    String   @default("manual") // manual | ai | mcp
+  demo      Boolean  @default(false)
+  embedding Bytes? // reserved for vector search
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Conversation {
+  id        String        @id @default(cuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime      @default(now())
+  messages  ChatMessage[]
+}
+
+model ChatMessage {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String // user | assistant
+  content        String
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+}
+
+/// A write action the assistant asked for. Runs only after a click to approve.
+model PendingAction {
+  id             String   @id @default(cuid())
+  conversationId String
+  userId         String
+  tool           String
+  args           String
+  summary        String
+  status         String   @default("pending") // pending | running | done | failed | rejected
+  result         String   @default("")
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
+}

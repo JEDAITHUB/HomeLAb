@@ -1,0 +1,50 @@
+services:
+  homelab:
+    build: .
+    image: homelab:local
+    container_name: homelab
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      APP_URL: ${APP_URL:-}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      HOMELAB_ENCRYPTION_KEY: ${HOMELAB_ENCRYPTION_KEY:-}
+      HOMELAB_SETUP_TOKEN: ${HOMELAB_SETUP_TOKEN:-}
+    volumes:
+      - homelab-data:/data
+    networks: [default, docker-api]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # Optional: lets HomeLab see the containers on this machine without giving it
+  # the Docker socket. Start it with: docker compose --profile docker up -d
+  # Then add a Docker integration with the address http://docker-proxy:2375
+  docker-proxy:
+    profiles: [docker]
+    image: tecnativa/docker-socket-proxy:latest
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      IMAGES: 1
+      VOLUMES: 1
+      DISTRIBUTION: 1
+      # Allow start/stop/restart only. Set POST: 1 as well to allow image pulls,
+      # which also allows creating containers (equal to root on this machine).
+      ALLOW_START: 1
+      ALLOW_STOP: 1
+      ALLOW_RESTARTS: 1
+      POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [docker-api]
+
+networks:
+  # Never publish the proxy's port: anyone who reaches it controls Docker.
+  docker-api:
+    internal: true
+
+volumes:
+  homelab-data:

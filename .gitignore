@@ -1,0 +1,29 @@
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+src/generated/
+
+# Secrets and runtime data: never commit these
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+secret.key
+*.pem
+
+# Editors, tools and OS
+.vscode/
+.idea/
+.claude/
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,15 @@
+node_modules
+.next
+.git
+.github
+.claude
+data
+src/generated
+.env
+.env.*
+*.db*
+secret.key
+docs
+tests
+*.log
+*.tsbuildinfo

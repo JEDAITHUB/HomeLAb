@@ -1,0 +1,96 @@
+import os from "node:os";
+import path from "node:path";
+import fs from "node:fs";
+import { beforeAll, describe, expect, it } from "vitest";
+import { decrypt, encrypt, parseKey } from "@/lib/crypto";
+import { DemoLab } from "@/lib/demo";
+import { demuxDockerLog } from "@/lib/integrations";
+import { ipAllowed, rateCount, rateHit, validateIpList } from "@/lib/net";
+import { totpAt, verifyTotp } from "@/lib/totp";
+import { geometry, hierarchy } from "@/components/topology/geometry";
+
+beforeAll(() => { process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "homelab-unit-")); });
+
+describe("secrets", () => {
+  it("round-trips and never repeats a ciphertext", () => {
+    const a = encrypt("hunter2", "k");
+    expect(decrypt(a, "k")).toBe("hunter2");
+    expect(encrypt("hunter2", "k")).not.toBe(a);
+  });
+  it("refuses a ciphertext moved to another record or altered", () => {
+    const a = encrypt("hunter2", "integration:1");
+    expect(() => decrypt(a, "integration:2")).toThrow();
+    expect(() => decrypt(a.slice(0, -4) + "AAAA", "integration:1")).toThrow();
+  });
+  it("rejects short keys", () => expect(() => parseKey("c2hvcnQ=")).toThrow());
+});
+
+describe("totp", () => {
+  const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"; // RFC 6238 test key
+  it("matches the RFC 6238 vectors", () => {
+    expect(totpAt(secret, Math.floor(59 / 30))).toBe("287082");
+    expect(totpAt(secret, Math.floor(1111111109 / 30))).toBe("081804");
+    expect(totpAt(secret, Math.floor(20000000000 / 30))).toBe("353130");
+  });
+  it("allows one step of drift and blocks replay", () => {
+    const now = 1_700_000_000_000, step = Math.floor(now / 30_000), code = totpAt(secret, step - 1);
+    expect(verifyTotp(secret, code, 0, now)).toBe(step - 1);
+    expect(verifyTotp(secret, code, step - 1, now)).toBeNull();
+    expect(verifyTotp(secret, totpAt(secret, step - 3), 0, now)).toBeNull();
+  });
+});
+
+describe("ip allowlist", () => {
+  it("matches addresses and ranges", () => {
+    expect(ipAllowed("192.168.1.9", "10.0.0.1, 192.168.1.0/24")).toBe(true);
+    expect(ipAllowed("192.168.2.9", "10.0.0.1, 192.168.1.0/24")).toBe(false);
+    expect(ipAllowed("fd00::5", "fd00::/8")).toBe(true);
+    expect(ipAllowed("unknown", "10.0.0.0/8")).toBe(false);
+    expect(ipAllowed("1.2.3.4", "")).toBe(true);
+  });
+  it("rejects bad entries", () => {
+    expect(() => validateIpList("192.168.1.0/33")).toThrow();
+    expect(() => validateIpList("10.0.0.0/")).toThrow();
+    expect(() => validateIpList("home")).toThrow();
+  });
+});
+
+it("rate limiter forgets old attempts", () => {
+  rateHit("t", 1000); rateHit("t", 5000);
+  expect(rateCount("t", 10_000, 6000)).toBe(2);
+  expect(rateCount("t", 3000, 6000)).toBe(1);
+});
+
+it("decodes multiplexed Docker logs", () => {
+  const frame = (s: string) => { const h = Buffer.alloc(8); h[0] = 1; h.writeUInt32BE(Buffer.byteLength(s), 4); return Buffer.concat([h, Buffer.from(s)]); };
+  expect(demuxDockerLog(Buffer.concat([frame("one\n"), frame("two\n")]))).toBe("one\ntwo\n");
+});
+
+describe("demo lab", () => {
+  const lab = new DemoLab(), first = lab.snapshot();
+  it("only has cables between ports that exist and are drawn", () => {
+    for (const c of first.cables) for (const e of [c.a, c.b]) {
+      const d = first.devices.find((x) => x.id === e.device)!;
+      expect(d.ports.some((p) => p.id === e.port), c.id).toBe(true);
+      expect(geometry(d).ports[e.port], `${c.id} ${e.port}`).toBeDefined();
+    }
+  });
+  it("has unique MAC and IP addresses", () => {
+    expect(new Set(first.clients.map((c) => c.mac)).size).toBe(first.clients.length);
+    expect(new Set(first.clients.map((c) => c.ip)).size).toBe(first.clients.length);
+  });
+  it("lays devices out without overlap", () => {
+    const pos = hierarchy(first.devices), boxes = first.devices.map((d) => ({ id: d.id, ...pos.get(d.id)!, ...{ w: geometry(d).w, h: geometry(d).h } }));
+    expect(pos.size).toBe(first.devices.length);
+    for (const a of boxes) for (const b of boxes) if (a.id < b.id) {
+      expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h, `${a.id} overlaps ${b.id}`).toBe(false);
+    }
+  });
+  it("takes everything behind a disabled port offline", () => {
+    lab.perform("set_port_enabled", { deviceId: "core", port: "p24", enabled: false });
+    const s = lab.snapshot(), up = (id: string) => s.devices.find((d) => d.id === id)!.online;
+    expect([up("lite"), up("ap3"), up("c-thermostat"), up("ap1")]).toEqual([false, false, false, true]);
+    lab.perform("set_port_enabled", { deviceId: "core", port: "p24", enabled: true });
+    expect(lab.snapshot().devices.every((d) => d.online || ["g200", "g203"].includes(d.id))).toBe(true);
+  });
+});

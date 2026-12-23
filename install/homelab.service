@@ -1,0 +1,23 @@
+[Unit]
+Description=HomeLab network and server command center
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=homelab
+Group=homelab
+WorkingDirectory=/opt/homelab
+EnvironmentFile=/etc/homelab.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node server.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/homelab /opt/homelab/.next
+
+[Install]
+WantedBy=multi-user.target
