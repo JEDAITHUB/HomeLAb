@@ -46,6 +46,7 @@ export interface Device {
   icon?: string; // client type hint
   rackU?: number; // 1 = top of the rack
   image?: string; // uploaded image URL
+  sameAs?: string; // a client that is really this Proxmox node or guest
 }
 
 export interface Cable {
@@ -108,7 +109,11 @@ export interface PveNode {
   cpuTempC: number | null;
   nvmeTempC: number | null;
   version: string;
-  storage: { name: string; type: string; used: number; total: number }[];
+  ip: string;
+  cluster: string; // empty for a standalone node
+  bridges: { name: string; cidr: string; gateway: string }[];
+  disks: { type: string; healthy: boolean }[];
+  storage: { name: string; type: string; used: number; total: number; shared: boolean }[];
   zfs: { name: string; health: string }[];
 }
 
@@ -125,6 +130,14 @@ export interface Guest {
   memUsed: number;
   memTotal: number;
   uptimeS: number;
+  mac: string;
+  bridge: string;
+  vlan: number | null;
+  disks: string[]; // storages it uses
+  netInBps: number;
+  netOutBps: number;
+  diskReadBps: number; // bytes per second
+  diskWriteBps: number;
   lastBackup: { at: string; ok: boolean } | null;
 }
 
@@ -136,6 +149,7 @@ export interface DockerHost {
   version: string;
   images: number;
   volumes: number;
+  guestId: string | null; // the VM or LXC it runs in
 }
 
 export interface Container {

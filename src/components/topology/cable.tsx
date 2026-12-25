@@ -27,7 +27,7 @@ export function legend(mode: ColorMode, vlans: { id: number; name: string }[]): 
 }
 
 /** Seconds per dash cycle, in steps so small changes don't restart the animation. 0 = idle. */
-function flowSeconds(bps: number): number {
+export function flowSeconds(bps: number): number {
   if (bps < 1000) return 0;
   const level = Math.round(Math.log10(bps) * 2) / 2; // 3 (1 Kbps) .. 10 (10 Gbps)
   return Math.max(0.25, 5.2 - (level - 3) * 0.75);

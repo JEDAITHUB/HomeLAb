@@ -139,7 +139,8 @@ export class DemoLab {
       };
     });
     this.guests = GUESTS.map(([vmid, name, type, node, ip, cores, mem, , running = true]) => ({
-      id: `g${vmid}`, vmid, name, type, node: node === "pve1" ? "pve-01" : "pve-02", status: running ? "running" : "stopped", ip, cpu: 0, cores,
+      id: `g${vmid}`, vmid, name, type, mac: this.dev(`g${vmid}`).mac, bridge: "vmbr0", vlan: Number(ip.split(".")[2]), disks: type === "vm" && vmid !== 101 ? ["local-zfs", "tank"] : ["local-zfs"],
+      netInBps: 0, netOutBps: 0, diskReadBps: 0, diskWriteBps: 0, node: node === "pve1" ? "pve-01" : "pve-02", status: running ? "running" : "stopped", ip, cpu: 0, cores,
       memUsed: running ? mem * GB * 0.6 : 0, memTotal: mem * GB, uptimeS: running ? 86400 * (3 + (vmid % 17)) : 0,
       lastBackup: vmid === 203 ? null : { at: ago(60 * (7 + (vmid % 5))), ok: vmid !== 201 },
     }));
@@ -299,9 +300,11 @@ export class DemoLab {
         id, name: d.name, online: d.online, cpu, cores: 16, memUsed, memTotal, load: [cpu / 8, cpu / 9, cpu / 10],
         uptimeS: Math.floor((now - this.bootedAt) / 1000) - i * 700_000, netInBps: up.downBps, netOutBps: up.upBps,
         cpuTempC: 48 + 14 * wave(50 + i, now, 120), nvmeTempC: 41 + 6 * wave(60 + i, now, 240), version: "8.4.1",
+        ip: d.ip, cluster: "homelab", bridges: [{ name: "vmbr0", cidr: `${d.ip}/24`, gateway: "192.168.10.1" }], disks: [{ type: "nvme", healthy: true }, { type: "nvme", healthy: true }],
         storage: [
-          { name: "local-zfs", type: "zfspool", used: (0.9 + i * 0.3) * TB, total: 2 * TB },
-          { name: "tank", type: "zfspool", used: (6.1 - i * 2) * TB, total: 8 * TB },
+          { name: "local-zfs", type: "zfspool", used: (0.9 + i * 0.3) * TB, total: 2 * TB, shared: false },
+          { name: "tank", type: "zfspool", used: (6.1 - i * 2) * TB, total: 8 * TB, shared: false },
+          { name: "vault-nfs", type: "nfs", used: 21.4 * TB, total: 48 * TB, shared: true },
         ],
         zfs: [{ name: "rpool", health: "ONLINE" }, { name: "tank", health: i ? "DEGRADED" : "ONLINE" }],
       };
@@ -311,6 +314,9 @@ export class DemoLab {
       g.cpu = on ? GUESTS[i][7] * (0.5 + wave(70 + i, now, 50)) : 0;
       g.memUsed = on ? g.memTotal * (0.45 + 0.25 * wave(80 + i, now, 300)) : 0;
       if (on) g.uptimeS += dt; else g.uptimeS = 0;
+      const link = this.cables.find((c) => c.b.device === g.id)!;
+      g.netInBps = link.downBps; g.netOutBps = link.upBps;
+      g.diskReadBps = on ? g.cpu * 40_000 : 0; g.diskWriteBps = on ? g.cpu * 25_000 : 0;
       const d = this.dev(g.id); d.cpu = g.cpu; d.mem = (g.memUsed / g.memTotal) * 100;
     });
     this.containers.forEach((c, i) => {
@@ -350,8 +356,8 @@ export class DemoLab {
       ],
       nodes, guests: this.guests, containers: this.containers,
       dockerHosts: [
-        { id: "dvm", name: "docker-vm", address: "192.168.10.30", online: onlineGuest.has("g100"), version: "28.1", images: 14, volumes: 11 },
-        { id: "mini", name: "mini-docker", address: "192.168.10.31", online: this.dev("mini").online, version: "28.1", images: 9, volumes: 6 },
+        { id: "dvm", name: "docker-vm", address: "192.168.10.30", online: onlineGuest.has("g100"), version: "28.1", images: 14, volumes: 11, guestId: "g100" },
+        { id: "mini", name: "mini-docker", address: "192.168.10.31", online: this.dev("mini").online, version: "28.1", images: 9, volumes: 6, guestId: null },
       ],
       updates: this.updates, dns: this.dns, blockedDomains: [...this.blockedDomains], events: this.events, eventErrors: [], apps,
     });

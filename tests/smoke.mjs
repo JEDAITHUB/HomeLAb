@@ -228,7 +228,9 @@ try {
       "/proxy/network/api/s/default/stat/health": { data: [{ subsystem: "wan", wan_ip: "203.0.113.2", isp_name: "ISP" }, { subsystem: "www", status: "ok", latency: 9, "rx_bytes-r": 1000 }] },
       "/proxy/network/api/s/default/rest/networkconf": { data: [{ _id: "1", name: "LAN", purpose: "corporate", ip_subnet: "10.0.0.1/24" }] },
       "/proxy/network/api/s/default/stat/alarm": { data: [{ _id: "a1", key: "EVT_SW_Lost_Contact", time: Date.now(), msg: "SW was disconnected" }] },
-      "/api2/json/cluster/resources": { data: [{ type: "node", node: "pve", status: "online", cpu: 0.5, maxcpu: 4, mem: 1, maxmem: 2 }, { type: "qemu", vmid: 100, name: "vm1", node: "pve", status: "running", maxmem: 1 }] },
+      "/api2/json/cluster/resources": { data: [{ type: "node", node: "pve", status: "online", cpu: 0.5, maxcpu: 4, mem: 1, maxmem: 2 }, { type: "qemu", vmid: 100, name: "vm1", node: "pve", status: "running", maxmem: 1 }, { type: "storage", storage: "nfs", node: "pve", shared: 1, disk: 1, maxdisk: 2 }] },
+      "/api2/json/cluster/status": { data: [{ type: "cluster", name: "lab" }, { type: "node", name: "pve", ip: "10.0.0.50" }] }, "/api2/json/nodes/pve/network": { data: [{ iface: "vmbr0", type: "bridge", cidr: "10.0.0.50/24", gateway: "10.0.0.1" }] },
+      "/api2/json/nodes/pve/disks/list": { data: [{ type: "nvme", health: "PASSED" }] }, "/api2/json/nodes/pve/qemu/100/config": { data: { net0: "virtio=AA:00:00:00:00:77,bridge=vmbr0", scsi0: "nfs:100/vm.qcow2,size=8G", description: "private note" } },
       "/api2/json/cluster/tasks": { data: [] }, "/api2/json/nodes/pve/status": { data: { loadavg: ["0.1"], pveversion: "pve-manager/9.0.1/x" } }, "/api2/json/nodes/pve/disks/zfs": { data: [] },
       "/api2/json/nodes/pve/apt/update": { data: [{ Package: "curl", OldVersion: "1", Version: "2", Origin: "Debian" }] },
       "/version": { Version: "28.0" }, "/containers/json": [{ Id: "abcdef1234567890", Names: ["/web"], Image: "nginx:1", State: "running", Status: "Up (healthy)", Created: 1, Ports: [{ PublicPort: 80 }] }],
@@ -286,6 +288,10 @@ try {
     assert.deepEqual(await threats(), ["critical File sharing: pc 4 events in the last hour"], "unless it gets worse");
     assert.deepEqual((await admin.call("GET", "/api/integrations")).body.map((i) => i.lastError), [null, null, null, null]);
     assert.equal(s.source, "live");
+    assert.deepEqual([s.nodes[0].cluster, s.nodes[0].bridges[0].name, s.nodes[0].storage[0].shared, s.guests[0].mac, s.guests[0].disks], ["lab", "vmbr0", true, "aa:00:00:00:00:77", ["nfs"]]);
+    assert.ok(!JSON.stringify(s).includes("private note"), "guest notes stay in Proxmox");
+    const pveDev = s.devices.find((d) => d.kind === "proxmox");
+    assert.equal(s.devices.find((d) => d.id === pveDev.parentId).name, "SW", "the node hangs off the switch port UniFi sees it on");
     assert.equal(s.gateway.ip, "10.0.0.1");
     assert.equal(s.clients[0].attachedLabel, "SW · Port 5");
     assert.equal(s.dns[0].clientName, "pc");

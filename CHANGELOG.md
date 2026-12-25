@@ -2,6 +2,15 @@
 
 What changed in each version, newest first. HomeLab shows its version and this list in Settings > General.
 
+## 0.6.0 - 2026-12-25
+
+- Topology has a switch at the top: Everything, UniFi or Proxmox. Your choice is remembered in that browser.
+- New Proxmox map: every node with its VMs, containers, storage and disks, plus shared storage, network bridges, Docker hosts and checks. Point at anything to see what it's connected to.
+- The Proxmox map can group by host or by role, search, hide names for screenshots, zoom, and point out what needs attention.
+- VMs and containers show their IP address, live network and disk traffic, and which storage they use.
+- With UniFi connected, HomeLab finds the switch port and link speed of each Proxmox node by itself, and no longer draws the same machine twice under Everything.
+- When Proxmox sends only node names, the map says which permission is missing.
+
 ## 0.5.0 - 2026-12-23
 
 - Threats get their real name and category from UniFi's traffic flows, because newer UniFi versions leave them out of the event log.

@@ -10,8 +10,12 @@ import { CableEdge, legend, type CableData, type ColorMode } from "./cable";
 import { AddCable, DeviceDrawer, PortDrawer } from "./drawers";
 import { geometry, hierarchy, isRack, rackLayout, type Point } from "./geometry";
 import { handlesFor, HardwareNode, PortClick, RackFrame, type HwData } from "./hardware";
+import { ProxmoxMap } from "./proxmox-map";
 
 type View = "logical" | "rack" | "canvas";
+type Source = "all" | "unifi" | "proxmox";
+const SERVERS = new Set(["proxmox", "vm", "lxc", "docker", "container"]);
+const savedSource = (): Source => { try { const v = localStorage.getItem("homelab-topology"); return v === "unifi" || v === "proxmox" ? v : "all"; } catch { return "all"; } };
 type Pick = { device: string; port?: string } | null;
 const nodeTypes = { hw: HardwareNode, rack: RackFrame } as never;
 const edgeTypes = { cable: CableEdge } as never;
@@ -46,6 +50,7 @@ function Inner({ kiosk }: { kiosk: boolean }) {
   const { data: s, error } = useSnapshot();
   const { data: stored, mutate: reloadPositions } = useApi<{ deviceId: string; x: number; y: number }[]>("/api/topology/positions");
   const [view, setView] = useState<View>("logical"), [mode, setMode] = useState<ColorMode>("speed"), [clients, setClients] = useState(true);
+  const [source, setSource] = useState<Source>(() => (typeof window === "undefined" ? "all" : savedSource()));
   const [pick, setPick] = useState<Pick>(null), [adding, setAdding] = useState(false), [dragged, setDragged] = useState<Record<string, Point>>({});
   const [history, setHistory] = useState<{ at: string; byPort: Record<string, { rx: number; tx: number }[]> }>({ at: "", byPort: {} });
 
@@ -60,7 +65,7 @@ function Inner({ kiosk }: { kiosk: boolean }) {
 
   const graph = useMemo(() => {
     if (!s) return null;
-    const visible = s.devices.filter((d) => (clients || d.kind !== "client") && (view !== "rack" || isRack(d) || ["ap", "switch", "docker", "server"].includes(d.kind)));
+    const visible = s.devices.filter((d) => (source === "unifi" ? !SERVERS.has(d.kind) : !d.sameAs) && (clients || d.kind !== "client") && (view !== "rack" || isRack(d) || ["ap", "switch", "docker", "server"].includes(d.kind)));
     const ids = new Set(visible.map((d) => d.id)), vlans = s.vlans.map((v) => v.id), panel = view === "rack" ? patchPanel(s.cables) : null;
     const rack = view === "rack" ? rackLayout(visible, panel) : null, pos = rack?.pos ?? hierarchy(visible, view === "logical" && window.innerWidth < 768 ? 0.65 : 1.75);
     if (view === "canvas") { for (const p of stored ?? []) if (ids.has(p.deviceId)) pos.set(p.deviceId, p); for (const [k, p] of Object.entries(dragged)) if (ids.has(k)) pos.set(k, p); }
@@ -95,10 +100,10 @@ function Inner({ kiosk }: { kiosk: boolean }) {
       } else add(c.id, c.a, c.b, view === "rack");
     }
     return { nodes, edges };
-  }, [s, stored, dragged, view, mode, clients, pick, canOperate]);
+  }, [s, stored, dragged, view, mode, clients, pick, canOperate, source]);
 
   const ready = !!graph;
-  useEffect(() => { if (ready) { const t = setTimeout(() => void flow.fitView({ padding: "36px", duration: 300 }), 60); return () => clearTimeout(t); } }, [ready, view, clients, kiosk, flow]);
+  useEffect(() => { if (ready) { const t = setTimeout(() => void flow.fitView({ padding: "36px", duration: 300 }), 60); return () => clearTimeout(t); } }, [ready, view, clients, kiosk, source, flow]);
   // A wallboard refits when its screen changes size.
   useEffect(() => {
     if (!kiosk) return;
@@ -125,14 +130,15 @@ function Inner({ kiosk }: { kiosk: boolean }) {
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2">
         <h1 className={kiosk ? "text-lg font-semibold" : "sr-only"}>{kiosk ? siteName : "Topology"}</h1>
         {kiosk && <span className="mr-auto text-sm text-muted">{fmtBps(s.internet.downBps)} down, {fmtBps(s.internet.upBps)} up. {s.clients.length} clients. {s.openAlerts.length} open alerts.</span>}
-        <Segmented label="View" value={view} onChange={(v) => { setView(v); setPick(null); }} options={[["logical", "Hierarchy"], ["rack", "Rack"], ["canvas", "Free canvas"]]} />
+        <Segmented label="Show" value={source} onChange={(v) => { setSource(v); setPick(null); try { localStorage.setItem("homelab-topology", v); } catch { /* private window: just don't remember it */ } }} options={[["all", "Everything"], ["unifi", "UniFi"], ["proxmox", "Proxmox"]]} />
+        {source !== "proxmox" && <><Segmented label="View" value={view} onChange={(v) => { setView(v); setPick(null); }} options={[["logical", "Hierarchy"], ["rack", "Rack"], ["canvas", "Free canvas"]]} />
         <Segmented label="Cable colours" value={mode} onChange={setMode} options={[["speed", "Speed"], ["poe", "PoE"], ["vlan", "VLAN"], ["health", "Health"]]} />
         {view !== "rack" && <Button aria-pressed={clients} onClick={() => setClients(!clients)}>{clients ? "Hide clients" : "Show clients"}</Button>}
         {canOperate && !kiosk && <Button onClick={() => { setPick(null); setAdding(true); }}><Plus size={14} />Add cable</Button>}
-        {view === "canvas" && canOperate && <Button onClick={async () => { if (await change(send("DELETE", "/api/topology/positions"), "Layout reset")) { setDragged({}); await reloadPositions(); void refresh(); } }}><RotateCcw size={14} />Reset layout</Button>}
+        {view === "canvas" && canOperate && <Button onClick={async () => { if (await change(send("DELETE", "/api/topology/positions"), "Layout reset")) { setDragged({}); await reloadPositions(); void refresh(); } }}><RotateCcw size={14} />Reset layout</Button>}</>}
         <Button className={kiosk ? "" : "md:ml-auto"} onClick={() => setKiosk(!kiosk)}>{kiosk ? <Minimize size={14} /> : <Expand size={14} />}{kiosk ? "Exit wallboard" : "Wallboard"}</Button>
       </div>
-      <div className="relative min-h-0 flex-1">
+      {source === "proxmox" ? <div className="min-h-0 flex-1"><ProxmoxMap s={s} kiosk={kiosk} onOpen={(id) => setPick({ device: id })} /></div> : <div className="relative min-h-0 flex-1">
         <PortClick value={openPort}>
           <ReactFlow
             nodes={graph.nodes} edges={graph.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} connectionMode={ConnectionMode.Loose} onNodesChange={onNodesChange}
@@ -153,7 +159,7 @@ function Inner({ kiosk }: { kiosk: boolean }) {
         <ul aria-label="Cable colours" className="pointer-events-none absolute right-3 top-3 flex max-w-[70%] flex-wrap justify-end gap-x-3 gap-y-1 rounded-md border border-line bg-surface/90 px-3 py-1.5 text-xs">
           {legend(mode, s.vlans).map(([t, c]) => <li key={t} className="flex items-center gap-1.5"><span className="h-1 w-4 rounded" style={{ background: c }} />{t}</li>)}
         </ul>
-      </div>
+      </div>}
       {adding && <AddCable s={s} onClose={() => setAdding(false)} />}
       {device && port && <PortDrawer key={`${device.id}|${port.id}`} s={s} device={device} port={port} history={history.byPort[`${device.id}|${port.id}`] ?? []} onClose={() => setPick(null)} onDevice={(id) => setPick({ device: id })} />}
       {device && !port && <DeviceDrawer key={device.id} s={s} device={device} onClose={() => setPick(null)} onPort={openPort} />}

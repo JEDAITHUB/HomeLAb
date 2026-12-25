@@ -1,6 +1,7 @@
 // Clients for real systems. Each `collect` returns part of a Snapshot; the
 // collector merges the parts. Field access is defensive because these APIs
 // differ between versions.
+import { guestHardware, rate } from "./link";
 import { categorize } from "./threats";
 import { Agent, fetch as ufetch, type RequestInit } from "undici";
 import type {
@@ -313,16 +314,33 @@ const pve = (conn: Conn) => {
   };
 };
 
+// Hardware and network settings rarely change. Refusals are asked again sooner, so a corrected role shows up quickly.
+const slowCache = new Map<string, { until: number; data: J }>();
+
 async function proxmoxCollect(conn: Conn): Promise<Part> {
-  const api = pve(conn);
-  const res: J[] = await api.get("/cluster/resources");
-  const tasks: J[] = await api.get("/cluster/tasks").catch(() => []);
+  const api = pve(conn), now = Date.now();
+  const slow = async (p: string, d: J, keep = (v: J): J => v): Promise<J> => {
+    const key = `${conn.id}|${conn.url}|${conn.config.tokenId}|${p}`, hit = slowCache.get(key);
+    if (hit && hit.until > now) return hit.data;
+    const [data, ms] = await api.get(p).then((v) => [keep(v ?? d), 600_000], () => [hit?.data ?? d, 60_000]);
+    slowCache.set(key, { until: now + ms, data });
+    return data;
+  };
+  const [res, tasks, members] = await Promise.all([api.get("/cluster/resources") as Promise<J[]>, api.get("/cluster/tasks").catch(() => []) as Promise<J[]>, slow("/cluster/status", []) as Promise<J[]>]);
+  const cluster = members.find((m) => m.type === "cluster")?.name ?? "";
+  const speed = (r: J, k: string) => rate(`${conn.id}|${r.id ?? r.vmid}|${k}`, num(r[k]), now);
   const names = res.filter((r) => r.type === "node");
   const updates: Update[] = [];
   const nodes: PveNode[] = await Promise.all(names.map(async (n) => {
     const at = `/nodes/${encodeURIComponent(n.node)}`;
     const opt = <T>(p: string, d: T): Promise<T> => (n.status === "online" ? api.get(at + p).catch(() => d) : Promise.resolve(d));
-    const [st, zfs, apt] = await Promise.all([opt<J>("/status", {}), opt<J[]>("/disks/zfs", []), opt<J[]>("/apt/update", [])]);
+    const on = n.status === "online";
+    const [st, zfs, apt, net, disks]: [J, J[], J[], J[], J[]] = await Promise.all([
+      opt<J>("/status", {}), opt<J[]>("/disks/zfs", []), opt<J[]>("/apt/update", []), on ? slow(`${at}/network`, []) : [], on ? slow(`${at}/disks/list`, []) : [],
+    ]);
+    const own = res.filter((r) => (r.type === "qemu" || r.type === "lxc") && r.node === n.node);
+    // Older versions have no counters for the node itself; its guests are the next best thing.
+    const flow = (k: "netin" | "netout") => (n[k] !== undefined ? speed(n, k) : own.reduce((sum, g) => sum + speed(g, k), 0)) * 8;
     if (apt.length) {
       const sec = apt.some((p) => /security/i.test(p.Origin ?? "") || /security/i.test(p.Title ?? ""));
       const first = apt[0];
@@ -333,20 +351,25 @@ async function proxmoxCollect(conn: Conn): Promise<Part> {
     }
     return {
       id: `n-${conn.id}-${n.node}`, name: n.node, online: n.status === "online", cpu: num(n.cpu) * 100, cores: num(n.maxcpu), memUsed: num(n.mem), memTotal: num(n.maxmem, 1),
-      load: (st.loadavg ?? []).map(Number), uptimeS: num(n.uptime), netInBps: 0, netOutBps: 0, cpuTempC: null, nvmeTempC: null,
+      load: (st.loadavg ?? []).map(Number), uptimeS: num(n.uptime), netInBps: flow("netin"), netOutBps: flow("netout"), cpuTempC: null, nvmeTempC: null,
       version: String(st.pveversion ?? "").split("/")[1] ?? "",
-      storage: res.filter((r) => r.type === "storage" && r.node === n.node).map((s) => ({ name: s.storage, type: s.plugintype ?? "", used: num(s.disk), total: num(s.maxdisk) })),
+      ip: members.find((m) => m.type === "node" && m.name === n.node)?.ip ?? "", cluster,
+      bridges: net.filter((i) => /bridge/i.test(i.type ?? "")).map((i) => ({ name: i.iface, cidr: i.cidr ?? "", gateway: i.gateway ?? "" })),
+      disks: disks.map((d) => ({ type: d.type ?? "", healthy: !/fail/i.test(d.health ?? "") })),
+      storage: res.filter((r) => r.type === "storage" && r.node === n.node).map((s) => ({ name: s.storage, type: s.plugintype ?? "", used: num(s.disk), total: num(s.maxdisk), shared: !!num(s.shared) })),
       zfs: zfs.map((z) => ({ name: z.name, health: z.health })),
     };
   }));
-  const guests: Guest[] = res.filter((r) => (r.type === "qemu" || r.type === "lxc") && !r.template).map((g) => {
+  const guests: Guest[] = await Promise.all(res.filter((r) => (r.type === "qemu" || r.type === "lxc") && !r.template).map(async (g) => {
+    const hw = await slow(`/nodes/${encodeURIComponent(g.node)}/${g.type}/${g.vmid}/config`, guestHardware({}), guestHardware); // the rest of the config can hold private notes
     const backup = tasks.filter((t) => t.type === "vzdump" && String(t.id) === String(g.vmid) && t.endtime).sort((a, b) => b.endtime - a.endtime)[0];
     return {
       id: `g-${conn.id}-${g.vmid}`, vmid: num(g.vmid), name: g.name ?? String(g.vmid), type: g.type === "qemu" ? "vm" : "lxc", node: g.node, status: g.status === "running" ? "running" : "stopped",
-      ip: "", cpu: num(g.cpu) * 100, cores: num(g.maxcpu), memUsed: num(g.mem), memTotal: num(g.maxmem, 1), uptimeS: num(g.uptime),
+      ...hw, cpu: num(g.cpu) * 100, cores: num(g.maxcpu), memUsed: num(g.mem), memTotal: num(g.maxmem, 1), uptimeS: num(g.uptime),
+      netInBps: speed(g, "netin") * 8, netOutBps: speed(g, "netout") * 8, diskReadBps: speed(g, "diskread"), diskWriteBps: speed(g, "diskwrite"),
       lastBackup: backup ? { at: new Date(backup.endtime * 1000).toISOString(), ok: backup.status === "OK" } : null,
     };
-  });
+  }));
   const virt = (id: string, name: string): Port => ({ id, name, media: "virtual", up: true, enabled: true, speed: 10_000, maxSpeed: 10_000, poeW: null, nativeVlan: null, taggedVlans: [], rxBps: 0, txBps: 0, rxErrors: 0, txErrors: 0, macLocked: false, label: "" });
   const devices: Device[] = [
     ...nodes.map((n): Device => ({ id: n.id, kind: "proxmox", name: n.name, model: `Proxmox VE ${n.version}`, ip: "", mac: "", online: n.online, parentId: null, ports: [virt("nic0", "nic0"), virt("br0", "vmbr0")].map((p, i) => (i ? p : { ...p, media: "rj45" as const })), cpu: n.cpu, mem: (n.memUsed / n.memTotal) * 100, rackU: 2 })),
@@ -403,7 +426,7 @@ async function dockerCollect(conn: Conn): Promise<Part> {
     if (hit.digest && !digests.includes(hit.digest)) updates.push({ id: `docker:${conn.id}:${image}`, category: "docker", target: conn.name, name: image, current: digests[0].slice(7, 19), available: hit.digest.slice(7, 19), severity: "minor", notesUrl: "" });
   }
 
-  const host: DockerHost = { id: hostId, name: conn.name, address: conn.url, online: true, version: info.Version ?? "", images: images.length, volumes: volumes.Volumes?.length ?? 0 };
+  const host: DockerHost = { id: hostId, name: conn.name, address: conn.url, online: true, version: info.Version ?? "", images: images.length, volumes: volumes.Volumes?.length ?? 0, guestId: null };
   const port = (id: string, media: Port["media"]): Port => ({ id, name: id, media, up: true, enabled: true, speed: media === "virtual" ? 10_000 : 1000, maxSpeed: 10_000, poeW: null, nativeVlan: null, taggedVlans: [], rxBps: 0, txBps: 0, rxErrors: 0, txErrors: 0, macLocked: false, label: "" });
   return {
     dockerHosts: [host], containers, updates,

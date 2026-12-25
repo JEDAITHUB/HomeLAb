@@ -13,7 +13,7 @@ It starts with a simulated home lab, so you can try every screen before connecti
 ## Features
 
 - **Dashboard**: gateway status, live throughput, history for an hour to a month, top clients and domains, Wi-Fi health, alerts and updates.
-- **Topology**: hardware drawn port by port, with cables that move faster as traffic rises. Color by speed, PoE, VLAN or health. Hierarchy, rack with patch panel, or a canvas you arrange yourself. Wallboard mode for a TV.
+- **Topology**: hardware drawn port by port, with cables that move faster as traffic rises. Color by speed, PoE, VLAN or health. Hierarchy, rack with patch panel, or a canvas you arrange yourself. A separate Proxmox map shows nodes, guests, storage and what each one is connected to. Wallboard mode for a TV.
 - **Ports**: speed, PoE draw, VLANs, errors, connected device and live traffic. Cycle PoE, label ports, record patch panel runs.
 - **Security**: new-device detection, known-device list, IDS and firewall events, duplicate-IP (ARP spoofing) warnings, one-click block.
 - **Servers**: Proxmox nodes, VMs, LXCs, storage, ZFS and backups; several Docker hosts with logs and controls; ping, web and TCP checks for everything else.
@@ -110,7 +110,8 @@ Integrations, AI keys and notifications are set up in the web interface. The env
 - **Real hardware**: disabling a port, locking a MAC and installing OS, UniFi or app updates only work in the demo. On real equipment HomeLab says so and does nothing.
 - **Docker updates** pull the new image. Recreate the container yourself (`docker compose up -d`).
 - **UniFi**: API key sign-in only, and no per-app traffic totals. Port scans and rogue devices are reported only if UniFi raises an alarm.
-- **Links to servers**: HomeLab can't tell which switch port a Proxmox or Docker host uses. Add that cable by hand on the Topology page.
+- **Links to servers**: HomeLab finds the switch port of a Proxmox node when UniFi lists the node as a wired client. For other servers, add the cable by hand on the Topology page.
+- **Proxmox map**: roles such as "Media" are guessed from names.
 - **Proxmox** doesn't report temperatures through its API.
 - **Other servers**: reachability checks only. No agent, SSH or package checks.
 - **Database**: SQLite only. The shipped migrations and memory search don't run on PostgreSQL. Memory search is full-text; vector search is not implemented.

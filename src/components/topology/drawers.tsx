@@ -1,7 +1,7 @@
 "use client";
 import { ImageUp, Lock, LockOpen, Plus, Power, RotateCw, Trash2, Zap } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { act, change, fmtBps, fmtSpeed, send, useSession, type Live } from "@/lib/client";
+import { act, change, fmtBps, fmtBytes, fmtDuration, fmtSpeed, send, useSession, type Live } from "@/lib/client";
 import type { Cable, Device, Port } from "@/lib/types";
 import { Badge, Button, Drawer, Field, Input, Meter, Row, Select, Status } from "../ui";
 
@@ -102,6 +102,11 @@ export function DeviceDrawer({ s, device: d, onClose, onPort }: { s: Live; devic
           {d.ip && <Row label="IP address">{d.ip}</Row>}{d.mac && <Row label="MAC address"><span className="font-mono text-xs">{d.mac}</span></Row>}
           {parent && <Row label="Connected via">{parent.name}</Row>}
           {client && <><Row label="VLAN">{client.vlan ?? "–"}</Row><Row label="Traffic">{fmtBps(client.downBps)} down, {fmtBps(client.upBps)} up</Row></>}
+          {guest && <>
+            <Row label="Proxmox ID">{guest.vmid}</Row>{guest.uptimeS > 0 && <Row label="Uptime">{fmtDuration(guest.uptimeS)}</Row>}
+            {guest.bridge && <Row label="Network">{guest.bridge}{guest.vlan !== null && `, VLAN ${guest.vlan}`}</Row>}<Row label="Traffic">{fmtBps(guest.netInBps)} in, {fmtBps(guest.netOutBps)} out</Row>
+            <Row label="Disk">{fmtBytes(guest.diskReadBps)}/s read, {fmtBytes(guest.diskWriteBps)}/s write</Row>{!!guest.disks.length && <Row label="Storage">{guest.disks.join(", ")}</Row>}
+          </>}
           {ctr && <Row label="Health"><Badge tone={ctr.health === "unhealthy" ? "bad" : ctr.health === "healthy" ? "good" : "plain"}>{ctr.health}</Badge></Row>}
         </dl>
         {d.cpu !== null && <div><p className="text-xs text-muted">CPU</p><Meter value={d.cpu} label="CPU" />{d.mem !== null && <><p className="mt-2 text-xs text-muted">Memory</p><Meter value={d.mem} label="Memory" /></>}</div>}

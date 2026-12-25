@@ -31,6 +31,8 @@ pveum user token add homelab@pve dashboard --privsep 0
 
 - Address: `https://<node-ip>:8006`. One node is enough for a whole cluster.
 - Token ID: `homelab@pve!dashboard`. Token secret: the value printed by the last command.
+- If you create the token in the web page instead, untick **Privilege Separation**. Otherwise the token has no rights of its own, and HomeLab sees only the names of your nodes.
+- HomeLab reads each guest's network cards and storage from its configuration for the Proxmox map. It keeps nothing else from it.
 - To allow start, stop and reboot, add `VM.PowerMgmt` to the role.
 - Listing pending updates needs `Sys.Modify`, which can also change node settings. Leave it out if you don't want updates listed.
 

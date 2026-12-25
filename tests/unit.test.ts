@@ -5,11 +5,14 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { decrypt, encrypt, parseKey } from "@/lib/crypto";
 import { DemoLab } from "@/lib/demo";
 import { alarmKind, demuxDockerLog, explainError, logEvent, nameThreats } from "@/lib/integrations";
+import { guestHardware, linkSystems, rate } from "@/lib/link";
 import { ipAllowed, rateCount, rateHit, validateIpList } from "@/lib/net";
 import { categorize, groupThreats } from "@/lib/threats";
 import { totpAt, verifyTotp } from "@/lib/totp";
 import { changelog, parseChangelog, VERSION } from "@/lib/version";
 import { geometry, hierarchy } from "@/components/topology/geometry";
+import { curve, matches, problems, relations, roleOf, subnetOf, trunk } from "@/components/topology/proxmox";
+import type { Live } from "@/lib/client";
 
 beforeAll(() => { process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "homelab-unit-")); });
 
@@ -127,6 +130,54 @@ describe("version", () => {
   });
   it("reads headings and their lines", () => {
     expect(parseChangelog("# Title\r\n- stray\r\n## 1.2.3 - 2026-01-31\r\n\r\n- One\r\n- Two\r\n")).toEqual([{ version: "1.2.3", date: "2026-01-31", changes: ["One", "Two"] }]);
+  });
+});
+
+describe("proxmox map", () => {
+  it("reads network cards and storages from a guest's config", () => {
+    expect(guestHardware({ net0: "virtio=BC:24:11:00:00:01,bridge=vmbr0,tag=20", scsi0: "fast:vm-1-disk-0,size=8G", scsi1: "fast:vm-1-disk-1", ide2: "local:iso/x.iso,media=cdrom", description: "secret" }))
+      .toEqual({ mac: "bc:24:11:00:00:01", bridge: "vmbr0", vlan: 20, ip: "", disks: ["fast"] });
+    expect(guestHardware({ net0: "name=eth0,bridge=vmbr1,hwaddr=BC:24:11:00:00:02,ip=192.0.2.9/24,type=veth", rootfs: "local-lvm:vm-2-disk-0", mp0: "/mnt/data,mp=/data" }))
+      .toEqual({ mac: "bc:24:11:00:00:02", bridge: "vmbr1", vlan: null, ip: "192.0.2.9", disks: ["local-lvm"] });
+    expect(guestHardware({ net0: "name=eth0,bridge=vmbr0,ip=dhcp" }).ip).toBe("");
+  });
+  it("turns counters into rates and survives a reboot", () => {
+    expect(rate("t", 1000, 0)).toBe(0);
+    expect(rate("t", 16_000, 15_000)).toBe(1000);
+    expect(rate("t", 50, 30_000)).toBe(0);
+    expect(rate("t", 1550, 45_000)).toBe(100);
+  });
+  it("joins UniFi clients, Proxmox and Docker without changing what was collected", () => {
+    const s = new DemoLab().snapshot(), node = s.nodes[0], guest = s.guests[0], pc = s.clients.find((c) => c.wired)!, other = s.clients.find((c) => c.wired && c !== pc)!;
+    const plug = s.cables.find((c) => c.b.device === `c-${pc.name}`)!;
+    for (const [c, mac] of [[pc, pc.mac], [other, guest.mac]] as const) { const d = s.devices.find((x) => x.id === `c-${c.name}`)!, cable = s.cables.find((x) => x.b.device === d.id)!; c.mac = mac; d.id = cable.b.device = `c-${mac}`; }
+    node.ip = pc.ip; guest.ip = ""; s.dockerHosts[0].guestId = null; s.dockerHosts[0].address = `http://${other.ip}:2375`;
+    s.devices.find((d) => d.id === node.id)!.ports.push({ ...plug, id: "nic0", name: "nic0" } as never);
+    const before = JSON.stringify(s), out = linkSystems(s), dev = (id: string) => out.devices.find((d) => d.id === id)!;
+    expect(JSON.stringify(s)).toBe(before);
+    expect(out.guests[0].ip).toBe(other.ip);
+    expect(out.dockerHosts[0].guestId).toBe(guest.id);
+    expect([dev(`c-${pc.mac}`).sameAs, dev(`c-${guest.mac}`).sameAs]).toEqual([node.id, guest.id]);
+    expect(dev(node.id).parentId).toBe(plug.a.device);
+    expect(out.cables.some((c) => c.b.device === node.id && c.b.port === "nic0" && c.a.port === plug.a.port)).toBe(true);
+  });
+  it("guesses what machines are for", () => {
+    expect(["cloudflared", "Jellyfin", "seerr", "HOMEASSIST", "office-win4", "docker2", "pihole", "darwin", "patchmon", "teamspeak-server"].map(roleOf)).toEqual(["entry", "media", "media", "home", "desktop", "docker", "network", "other", "monitor", "games"]);
+  });
+  it("finds problems, relations and matches", () => {
+    const s = { ...new DemoLab().snapshot(), openAlerts: [], services: [{ id: "x", name: "NAS", status: "down", detail: "timeout" }] } as unknown as Live;
+    const p = problems(s);
+    expect(p.get("pve2")).toContain("ZFS tank: DEGRADED");
+    expect([p.get("g201"), p.get("k-immich"), p.get("ck:x")]).toEqual([expect.arrayContaining(["Last backup failed"]), ["Unhealthy"], ["Down: timeout"]]);
+    expect([...relations(s)("g100")].sort()).toEqual(["br:vmbr0", "dvm", "g100", "pve1", "st:pve1:local-zfs", "st:pve1:tank"]);
+    expect([...matches({ ...s, services: [] }, "8096")]).toEqual(["k-jellyfin"]);
+  });
+  it("works out subnets and lines", () => {
+    expect([subnetOf("192.168.1.71/24"), subnetOf("192.0.2.200/26"), subnetOf("fd00::1/64")]).toEqual(["192.168.1.0/24", "192.0.2.192/26", "fd00::1/64"]);
+    const t = trunk({ x: 100, y: 0, w: 100, h: 20 }, [{ id: "a", rect: { x: 0, y: 100, w: 100, h: 50 } }, { id: "b", rect: { x: 200, y: 104, w: 100, h: 50 } }, { id: "c", rect: { x: 100, y: 300, w: 100, h: 50 } }], 5);
+    expect(t.drops.map((d) => [d.id, d.x, d.y1, d.y2])).toEqual([["a", 50, 36, 100], ["b", 250, 36, 104], ["c", 150, 278, 300]]);
+    expect(t.bus).toContain("M5 36V278");
+    expect(curve({ x: 0, y: 0, w: 10, h: 10 }, { x: 0, y: 50, w: 10, h: 10 }).d).toBe("M5 10C5 30,5 30,5 50");
   });
 });
 

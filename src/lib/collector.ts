@@ -5,6 +5,7 @@ import net from "node:net";
 import { db } from "./db";
 import { DemoLab, demoMetric } from "./demo";
 import { collectors, type Conn, type Part } from "./integrations";
+import { linkSystems } from "./link";
 import { raiseAlert } from "./notify";
 import { getSecret, getSetting } from "./settings";
 import { groupThreats, listSome, THREATS } from "./threats";
@@ -53,7 +54,6 @@ function merge(parts: Iterable<Part>): Snapshot {
       else if (v) (out as unknown as Record<string, unknown>)[key] = v;
     }
   }
-  out.devices = out.devices.map((d) => ({ ...d }));
   // DNS logs only know IPs; attach client identity.
   const byIp = new Map(out.clients.map((c) => [c.ip, c]));
   out.dns = out.dns.map((e) => {
@@ -63,7 +63,7 @@ function merge(parts: Iterable<Part>): Snapshot {
   // Stack rack-mountable gear in discovery order.
   let u = 1;
   for (const d of out.devices) if (d.rackU) { const size = d.rackU; d.rackU = u; u += size; }
-  return out;
+  return linkSystems(out);
 }
 
 async function pollLive() {
