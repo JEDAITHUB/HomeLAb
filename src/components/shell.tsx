@@ -11,7 +11,7 @@ import { Badge, cn, IconButton } from "./ui";
 
 const NAV = [
   ["/", "Dashboard", LayoutDashboard], ["/topology", "Topology", Network], ["/clients", "Clients", Users], ["/security", "Security", ShieldAlert],
-  ["/traffic", "Sites", Globe], ["/servers", "Servers", Server], ["/docker", "Docker", Boxes], ["/updates", "Updates", ArrowUpCircle], ["/memory", "Memory", Brain],
+  ["/traffic", "Sites", Globe], ["/proxmox", "Proxmox", Server], ["/docker", "Docker", Boxes], ["/updates", "Updates", ArrowUpCircle], ["/memory", "Memory", Brain],
 ] as const;
 
 export function Shell(p: { session: Omit<Session, "openChat">; children: ReactNode }) {

@@ -33,6 +33,9 @@ pveum user token add homelab@pve dashboard --privsep 0
 - Token ID: `homelab@pve!dashboard`. Token secret: the value printed by the last command.
 - If you create the token in the web page instead, untick **Privilege Separation**. Otherwise the token has no rights of its own, and HomeLab sees only the names of your nodes.
 - HomeLab reads each guest's network cards and storage from its configuration for the Proxmox map. It keeps nothing else from it.
+- Last backups come from Proxmox's task history and backup logs, and the history charts from Proxmox's own measurements. Both need only `Sys.Audit` and `VM.Audit`.
+- Disk usage inside a VM needs the QEMU guest agent, installed in the VM and turned on under its **Options**. On Proxmox 9 and later, HomeLab's role also needs `VM.GuestAgent.Audit`, on older versions `VM.Monitor`. Without it you see only the size of the disk. LXC containers need nothing extra.
+- Proxmox's API doesn't report temperatures, so HomeLab can't show them.
 - To allow start, stop and reboot, add `VM.PowerMgmt` to the role.
 - Listing pending updates needs `Sys.Modify`, which can also change node settings. Leave it out if you don't want updates listed.
 

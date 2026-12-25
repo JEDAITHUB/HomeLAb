@@ -7,7 +7,7 @@ import type { Update } from "@/lib/types";
 
 const TONE: Record<Update["severity"], Tone> = { security: "bad", major: "warn", minor: "accent", patch: "plain" };
 const RANK = { security: 0, major: 1, minor: 2, patch: 3 };
-const CAT = { all: "All", os: "Servers", docker: "Docker images", unifi: "UniFi", app: "Apps" } as const;
+const CAT = { all: "All", os: "Proxmox", docker: "Docker images", unifi: "UniFi", app: "Apps" } as const;
 
 export default function UpdatesPage() {
   const { data: s, error } = useSnapshot(), { canOperate } = useSession();

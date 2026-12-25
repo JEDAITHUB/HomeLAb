@@ -112,7 +112,10 @@ export interface PveNode {
   ip: string;
   cluster: string; // empty for a standalone node
   bridges: { name: string; cidr: string; gateway: string }[];
-  disks: { type: string; healthy: boolean }[];
+  webUrl: string; // the node's own web page
+  rootUsed: number;
+  rootTotal: number;
+  disks: { type: string; healthy: boolean; model: string; size: number; wear: number | null }[]; // wear: percent of its life used
   storage: { name: string; type: string; used: number; total: number; shared: boolean }[];
   zfs: { name: string; health: string }[];
 }
@@ -139,7 +142,15 @@ export interface Guest {
   diskReadBps: number; // bytes per second
   diskWriteBps: number;
   lastBackup: { at: string; ok: boolean } | null;
+  tags: string[];
+  diskUsed: number | null; // null when neither Proxmox nor a guest agent can tell
+  diskTotal: number;
+  filesystems: { mount: string; used: number; total: number }[]; // from the guest agent
 }
+
+export interface BackupJob { id: string; schedule: string; storage: string; guests: string; enabled: boolean; nextRun: string | null }
+export interface Replication { id: string; vmid: number; source: string; target: string; schedule: string; enabled: boolean; lastSync: string | null; nextSync: string | null; error: string }
+export interface HistoryPoint { t: number; cpu: number; mem: number | null; netIn: number | null; netOut: number | null; diskRead: number | null; diskWrite: number | null }
 
 export interface DockerHost {
   id: string;
@@ -228,6 +239,8 @@ export interface Snapshot {
   wifi: WifiBand[];
   nodes: PveNode[];
   guests: Guest[];
+  backupJobs: BackupJob[];
+  replication: Replication[];
   dockerHosts: DockerHost[];
   containers: Container[];
   updates: Update[];

@@ -41,7 +41,7 @@ export async function connections(where: { id?: string; type?: string } = {}): P
 const EMPTY: Omit<Snapshot, "source" | "at"> = {
   gateway: { name: "", model: "", ip: "", wanIp: "", uptimeS: 0 },
   internet: { online: false, isp: "", downBps: 0, upBps: 0, latencyMs: 0, lossPct: 0, connections: 0, speedTest: null },
-  devices: [], cables: [], clients: [], vlans: [], wifi: [], nodes: [], guests: [], dockerHosts: [], containers: [], updates: [], dns: [],
+  devices: [], cables: [], clients: [], vlans: [], wifi: [], nodes: [], guests: [], backupJobs: [], replication: [], dockerHosts: [], containers: [], updates: [], dns: [],
   blockedDomains: [], events: [], eventErrors: [], apps: [],
 };
 

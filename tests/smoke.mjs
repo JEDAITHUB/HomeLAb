@@ -65,7 +65,7 @@ try {
     assert.equal((await admin.call("POST", "/api/actions", { action: "sync" }, { origin: "https://evil.example", "x-forwarded-host": "evil.example" })).status, 403);
   });
   await step("every page renders", async () => {
-    for (const p of ["/", "/topology", "/topology?kiosk=1", "/clients", "/security", "/traffic", "/servers", "/docker", "/updates", "/memory", "/account", "/settings"]) assert.equal((await admin.call("GET", p)).status, 200, p);
+    for (const p of ["/", "/topology", "/topology?kiosk=1", "/clients", "/security", "/traffic", "/proxmox", "/docker", "/updates", "/memory", "/account", "/settings"]) assert.equal((await admin.call("GET", p)).status, 200, p);
   });
   await step("demo snapshot, metrics and alerts", async () => {
     const s = await snap();
@@ -228,9 +228,14 @@ try {
       "/proxy/network/api/s/default/stat/health": { data: [{ subsystem: "wan", wan_ip: "203.0.113.2", isp_name: "ISP" }, { subsystem: "www", status: "ok", latency: 9, "rx_bytes-r": 1000 }] },
       "/proxy/network/api/s/default/rest/networkconf": { data: [{ _id: "1", name: "LAN", purpose: "corporate", ip_subnet: "10.0.0.1/24" }] },
       "/proxy/network/api/s/default/stat/alarm": { data: [{ _id: "a1", key: "EVT_SW_Lost_Contact", time: Date.now(), msg: "SW was disconnected" }] },
-      "/api2/json/cluster/resources": { data: [{ type: "node", node: "pve", status: "online", cpu: 0.5, maxcpu: 4, mem: 1, maxmem: 2 }, { type: "qemu", vmid: 100, name: "vm1", node: "pve", status: "running", maxmem: 1 }, { type: "storage", storage: "nfs", node: "pve", shared: 1, disk: 1, maxdisk: 2 }] },
+      "/api2/json/cluster/resources": { data: [{ type: "node", node: "pve", status: "online", cpu: 0.5, maxcpu: 4, mem: 1, maxmem: 2, disk: 3, maxdisk: 9 }, { type: "qemu", vmid: 100, name: "vm1", node: "pve", status: "running", maxmem: 1, tags: "prod;web" }, { type: "storage", storage: "nfs", node: "pve", shared: 1, disk: 1, maxdisk: 2 }] },
       "/api2/json/cluster/status": { data: [{ type: "cluster", name: "lab" }, { type: "node", name: "pve", ip: "10.0.0.50" }] }, "/api2/json/nodes/pve/network": { data: [{ iface: "vmbr0", type: "bridge", cidr: "10.0.0.50/24", gateway: "10.0.0.1" }] },
-      "/api2/json/nodes/pve/disks/list": { data: [{ type: "nvme", health: "PASSED" }] }, "/api2/json/nodes/pve/qemu/100/config": { data: { net0: "virtio=AA:00:00:00:00:77,bridge=vmbr0", scsi0: "nfs:100/vm.qcow2,size=8G", description: "private note" } },
+      "/api2/json/nodes/pve/disks/list": { data: [{ type: "nvme", health: "PASSED" }] }, "/api2/json/nodes/pve/qemu/100/config": { data: { net0: "virtio=AA:00:00:00:00:77,bridge=vmbr0", agent: "1", scsi0: "nfs:100/vm.qcow2,size=8G", description: "private note" } },
+      "/api2/json/nodes/pve/tasks": { data: [{ upid: "UPID:pve:1", id: "", type: "vzdump", status: "job errors", endtime: 1700000000 }] },
+      "/api2/json/nodes/pve/tasks/UPID%3Apve%3A1/log": { data: [{ n: 1, t: "INFO: Finished Backup of VM 100 (00:00:09)" }, { n: 2, t: "ERROR: Backup of VM 101 failed - no space" }] },
+      "/api2/json/nodes/pve/qemu/100/agent/get-fsinfo": { data: { result: [{ name: "sda1", mountpoint: "/", type: "ext4", "used-bytes": 25, "total-bytes": 100 }] } },
+      "/api2/json/cluster/backup": { data: [{ id: "b1", schedule: "02:00", storage: "nfs", all: 1, comment: "private note" }] },
+      "/api2/json/nodes/pve/qemu/100/rrddata": { data: [{ time: Math.floor(Date.now() / 1000) - 60, cpu: 0.25, mem: 1, maxmem: 4, netin: 10, netout: 1 }, { time: 5, cpu: 1 }] },
       "/api2/json/cluster/tasks": { data: [] }, "/api2/json/nodes/pve/status": { data: { loadavg: ["0.1"], pveversion: "pve-manager/9.0.1/x" } }, "/api2/json/nodes/pve/disks/zfs": { data: [] },
       "/api2/json/nodes/pve/apt/update": { data: [{ Package: "curl", OldVersion: "1", Version: "2", Origin: "Debian" }] },
       "/version": { Version: "28.0" }, "/containers/json": [{ Id: "abcdef1234567890", Names: ["/web"], Image: "nginx:1", State: "running", Status: "Up (healthy)", Created: 1, Ports: [{ PublicPort: 80 }] }],
@@ -290,6 +295,13 @@ try {
     assert.equal(s.source, "live");
     assert.deepEqual([s.nodes[0].cluster, s.nodes[0].bridges[0].name, s.nodes[0].storage[0].shared, s.guests[0].mac, s.guests[0].disks], ["lab", "vmbr0", true, "aa:00:00:00:00:77", ["nfs"]]);
     assert.ok(!JSON.stringify(s).includes("private note"), "guest notes stay in Proxmox");
+    const g = (await snap()).guests[0]; // slower details arrive a poll or two after the first
+    assert.deepEqual([g.lastBackup, g.diskUsed, g.diskTotal, g.tags], [{ at: new Date(1700000000000).toISOString(), ok: true }, 25, 100, ["prod", "web"]]);
+    assert.deepEqual((await snap()).backupJobs.map((j) => [j.guests, j.schedule, j.enabled]), [["All", "02:00", true]]);
+    assert.ok(!JSON.stringify(await snap()).includes("private note"));
+    const past = await admin.call("GET", `/api/proxmox/history?id=${g.id}&range=1h`);
+    assert.deepEqual(past.body.map(({ cpu, mem, netIn }) => [cpu, mem, netIn]), [[25, 25, 80]]);
+    assert.equal((await admin.call("GET", "/api/proxmox/history?id=g-x-1")).status, 404);
     const pveDev = s.devices.find((d) => d.kind === "proxmox");
     assert.equal(s.devices.find((d) => d.id === pveDev.parentId).name, "SW", "the node hangs off the switch port UniFi sees it on");
     assert.equal(s.gateway.ip, "10.0.0.1");

@@ -3,6 +3,7 @@ import { Copy, Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { mutate } from "swr";
 import { change, copyText, fmtAgo, fmtTime, send, toast, useApi, useSession } from "@/lib/client";
+import { ChecksTab } from "./checks-tab";
 import { Badge, Button, Card, Drawer, Field, IconButton, Input, Loading, Page, Segmented, Select, Status, Table, Toggle } from "../ui";
 
 interface General { siteName: string; timezone: string; retentionDays: number; maintenance: boolean; demoMode: boolean }
@@ -20,7 +21,7 @@ interface SettingsData {
   plugins: Record<string, Plugin>;
 }
 const URL_ = "/api/settings";
-const TABS = [["general", "General"], ["integrations", "Integrations"], ["ai", "AI"], ["mcp", "MCP"], ["notifications", "Notifications"], ["users", "Users"], ["audit", "Audit log"]] as const;
+const TABS = [["general", "General"], ["integrations", "Integrations"], ["checks", "Checks"], ["ai", "AI"], ["mcp", "MCP"], ["notifications", "Notifications"], ["users", "Users"], ["audit", "Audit log"]] as const;
 const save = (body: object, ok = "Settings saved") => change(send("PUT", URL_, body), ok, URL_);
 const form = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); return Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>; };
 
@@ -30,7 +31,7 @@ export function SettingsView() {
   return (
     <Page title="Settings">
       <Segmented label="Section" value={tab} onChange={setTab} options={TABS} />
-      {!data ? <Loading error={error} /> : tab === "general" ? <GeneralTab d={data} /> : tab === "integrations" ? <IntegrationsTab d={data} /> : tab === "ai" ? <AiTab key={data.ai.provider} d={data} /> : tab === "mcp" ? <McpTab d={data} /> : tab === "notifications" ? <NotificationsTab d={data} /> : tab === "users" ? <UsersTab /> : <AuditTab />}
+      {!data ? <Loading error={error} /> : tab === "general" ? <GeneralTab d={data} /> : tab === "integrations" ? <IntegrationsTab d={data} /> : tab === "checks" ? <ChecksTab /> : tab === "ai" ? <AiTab key={data.ai.provider} d={data} /> : tab === "mcp" ? <McpTab d={data} /> : tab === "notifications" ? <NotificationsTab d={data} /> : tab === "users" ? <UsersTab /> : <AuditTab />}
     </Page>
   );
 }

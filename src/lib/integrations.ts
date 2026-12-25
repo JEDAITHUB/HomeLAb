@@ -2,10 +2,11 @@
 // collector merges the parts. Field access is defensive because these APIs
 // differ between versions.
 import { guestHardware, rate } from "./link";
+import { backupResults, filesystems, hasAgent, HISTORY, historyPoints, splitTags, type HistoryRange } from "./proxmox";
 import { categorize } from "./threats";
 import { Agent, fetch as ufetch, type RequestInit } from "undici";
 import type {
-  Cable, Client, Container, Device, DnsEvent, DockerHost, Guest, Port, PveNode, SecurityEvent, Snapshot, Update, Vlan, WifiBand,
+  BackupJob, Cable, Client, Container, Device, DnsEvent, DockerHost, Guest, Port, PveNode, Replication, SecurityEvent, Snapshot, Update, Vlan, WifiBand,
 } from "./types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- third-party JSON
@@ -326,11 +327,29 @@ async function proxmoxCollect(conn: Conn): Promise<Part> {
     slowCache.set(key, { until: now + ms, data });
     return data;
   };
+  /** Extras that may be slow or refused: gives the last known answer at once and asks again in the background. */
+  const soon = (p: string, d: J, keep: (v: J) => J, ms: number): J => {
+    const key = `${conn.id}|${conn.url}|${conn.config.tokenId}|${p}`, hit = slowCache.get(key), old = hit?.data ?? d;
+    if (hit && hit.until > now) return old;
+    slowCache.set(key, { until: now + 60_000, data: old });
+    void api.get(p).then((v) => keep(v ?? d)).then((data) => slowCache.set(key, { until: Date.now() + ms, data }), () => slowCache.set(key, { until: Date.now() + 600_000, data: old }));
+    return old;
+  };
   const [res, tasks, members] = await Promise.all([api.get("/cluster/resources") as Promise<J[]>, api.get("/cluster/tasks").catch(() => []) as Promise<J[]>, slow("/cluster/status", []) as Promise<J[]>]);
   const cluster = members.find((m) => m.type === "cluster")?.name ?? "";
   const speed = (r: J, k: string) => rate(`${conn.id}|${r.id ?? r.vmid}|${k}`, num(r[k]), now);
   const names = res.filter((r) => r.type === "node");
   const updates: Update[] = [];
+  const backups = new Map<number, { end: number; ok: boolean }>();
+  const backedUp = (vmid: number, end: number, ok: boolean) => { if (end > (backups.get(vmid)?.end ?? 0)) backups.set(vmid, { end, ok }); };
+  const past = (list: J[], at: (t: J) => string) => {
+    for (const t of list.filter((x) => x.type === "vzdump" && x.endtime).sort((a, b) => b.endtime - a.endtime).slice(0, 15)) {
+      if (t.id) backedUp(num(t.id), t.endtime, /^(OK|WARNINGS)/.test(t.status ?? ""));
+      else for (const r of soon(`${at(t)}/tasks/${encodeURIComponent(t.upid)}/log?limit=20000`, [], (v: J[]) => backupResults(v.map((l) => String(l.t ?? ""))), Infinity)) backedUp(r.vmid, t.endtime, r.ok);
+    }
+  };
+  past(tasks, (t) => `/nodes/${encodeURIComponent(t.node)}`);
+  const site = new URL(conn.url);
   const nodes: PveNode[] = await Promise.all(names.map(async (n) => {
     const at = `/nodes/${encodeURIComponent(n.node)}`;
     const opt = <T>(p: string, d: T): Promise<T> => (n.status === "online" ? api.get(at + p).catch(() => d) : Promise.resolve(d));
@@ -338,6 +357,8 @@ async function proxmoxCollect(conn: Conn): Promise<Part> {
     const [st, zfs, apt, net, disks]: [J, J[], J[], J[], J[]] = await Promise.all([
       opt<J>("/status", {}), opt<J[]>("/disks/zfs", []), opt<J[]>("/apt/update", []), on ? slow(`${at}/network`, []) : [], on ? slow(`${at}/disks/list`, []) : [],
     ]);
+    if (on) past(soon(`${at}/tasks?typefilter=vzdump&limit=50`, [], (v: J[]) => v.map(({ upid, id, type, status, endtime }) => ({ upid, id, type, status, endtime })), 120_000), () => at);
+    const ip: string = members.find((m) => m.type === "node" && m.name === n.node)?.ip ?? "";
     const own = res.filter((r) => (r.type === "qemu" || r.type === "lxc") && r.node === n.node);
     // Older versions have no counters for the node itself; its guests are the next best thing.
     const flow = (k: "netin" | "netout") => (n[k] !== undefined ? speed(n, k) : own.reduce((sum, g) => sum + speed(g, k), 0)) * 8;
@@ -353,23 +374,38 @@ async function proxmoxCollect(conn: Conn): Promise<Part> {
       id: `n-${conn.id}-${n.node}`, name: n.node, online: n.status === "online", cpu: num(n.cpu) * 100, cores: num(n.maxcpu), memUsed: num(n.mem), memTotal: num(n.maxmem, 1),
       load: (st.loadavg ?? []).map(Number), uptimeS: num(n.uptime), netInBps: flow("netin"), netOutBps: flow("netout"), cpuTempC: null, nvmeTempC: null,
       version: String(st.pveversion ?? "").split("/")[1] ?? "",
-      ip: members.find((m) => m.type === "node" && m.name === n.node)?.ip ?? "", cluster,
+      ip, cluster, webUrl: ip ? `${site.protocol}//${ip.includes(":") ? `[${ip}]` : ip}:${site.port || "8006"}` : site.origin, rootUsed: num(n.disk), rootTotal: num(n.maxdisk),
       bridges: net.filter((i) => /bridge/i.test(i.type ?? "")).map((i) => ({ name: i.iface, cidr: i.cidr ?? "", gateway: i.gateway ?? "" })),
-      disks: disks.map((d) => ({ type: d.type ?? "", healthy: !/fail/i.test(d.health ?? "") })),
+      disks: disks.map((d) => ({ type: d.type ?? "", healthy: !/fail/i.test(d.health ?? ""), model: d.model ?? "", size: num(d.size), wear: typeof d.wearout === "number" ? 100 - d.wearout : null })), // Proxmox gives the life that is left
       storage: res.filter((r) => r.type === "storage" && r.node === n.node).map((s) => ({ name: s.storage, type: s.plugintype ?? "", used: num(s.disk), total: num(s.maxdisk), shared: !!num(s.shared) })),
       zfs: zfs.map((z) => ({ name: z.name, health: z.health })),
     };
   }));
   const guests: Guest[] = await Promise.all(res.filter((r) => (r.type === "qemu" || r.type === "lxc") && !r.template).map(async (g) => {
-    const hw = await slow(`/nodes/${encodeURIComponent(g.node)}/${g.type}/${g.vmid}/config`, guestHardware({}), guestHardware); // the rest of the config can hold private notes
-    const backup = tasks.filter((t) => t.type === "vzdump" && String(t.id) === String(g.vmid) && t.endtime).sort((a, b) => b.endtime - a.endtime)[0];
+    const at = `/nodes/${encodeURIComponent(g.node)}/${g.type}/${g.vmid}`, vm = g.type === "qemu", running = g.status === "running";
+    const { agent, ...hw } = await slow(`${at}/config`, guestHardware({}), (c) => ({ ...guestHardware(c), agent: hasAgent(c) })); // the rest of the config can hold private notes
+    const fs: Guest["filesystems"] = vm && agent && running ? soon(`${at}/agent/get-fsinfo`, [], (v) => filesystems(v.result), 300_000) : [];
+    const backup = backups.get(num(g.vmid));
     return {
       id: `g-${conn.id}-${g.vmid}`, vmid: num(g.vmid), name: g.name ?? String(g.vmid), type: g.type === "qemu" ? "vm" : "lxc", node: g.node, status: g.status === "running" ? "running" : "stopped",
       ...hw, cpu: num(g.cpu) * 100, cores: num(g.maxcpu), memUsed: num(g.mem), memTotal: num(g.maxmem, 1), uptimeS: num(g.uptime),
       netInBps: speed(g, "netin") * 8, netOutBps: speed(g, "netout") * 8, diskReadBps: speed(g, "diskread"), diskWriteBps: speed(g, "diskwrite"),
-      lastBackup: backup ? { at: new Date(backup.endtime * 1000).toISOString(), ok: backup.status === "OK" } : null,
+      lastBackup: backup ? { at: new Date(backup.end * 1000).toISOString(), ok: backup.ok } : null,
+      tags: splitTags(g.tags), filesystems: fs, // Proxmox itself only sees inside containers
+      diskUsed: !vm ? (running ? num(g.disk) : null) : fs.length ? fs.reduce((sum, f) => sum + f.used, 0) : null, diskTotal: fs.length ? fs.reduce((sum, f) => sum + f.total, 0) : num(g.maxdisk),
     };
   }));
+  const when = (s: unknown) => (num(s) ? new Date(num(s) * 1000).toISOString() : null);
+  const backupJobs: BackupJob[] = soon("/cluster/backup", [], (v: J[]) => v.map((j): BackupJob => ({
+    id: String(j.id), schedule: j.schedule ?? [j.dow, j.starttime].filter(Boolean).join(" "), storage: j.storage ?? "", enabled: j.enabled === undefined || !!num(j.enabled), nextRun: when(j["next-run"]),
+    guests: num(j.all) ? `All${j.exclude ? ` except ${j.exclude}` : ""}` : j.pool ? `Pool ${j.pool}` : String(j.vmid ?? "").split(",").join(", "),
+  })), 600_000);
+  const copies: J[] = soon("/cluster/replication", [], (v: J[]) => v.map(({ id, guest, source, target, schedule, disable }) => ({ id, guest, source, target, schedule, disable })), 600_000);
+  const replication: Replication[] = copies.map((r) => {
+    const source = r.source ?? guests.find((g) => g.vmid === num(r.guest))?.node ?? "";
+    const st = source ? soon(`/nodes/${encodeURIComponent(source)}/replication`, [], (v: J[]) => v.map((x) => ({ id: x.id, last: x.last_sync, next: x.next_sync, error: x.error })), 60_000).find((x: J) => x.id === r.id) : undefined;
+    return { id: String(r.id), vmid: num(r.guest), source, target: r.target ?? "", schedule: r.schedule ?? "*/15", enabled: !num(r.disable), lastSync: when(st?.last), nextSync: when(st?.next), error: String(st?.error ?? "") };
+  });
   const virt = (id: string, name: string): Port => ({ id, name, media: "virtual", up: true, enabled: true, speed: 10_000, maxSpeed: 10_000, poeW: null, nativeVlan: null, taggedVlans: [], rxBps: 0, txBps: 0, rxErrors: 0, txErrors: 0, macLocked: false, label: "" });
   const devices: Device[] = [
     ...nodes.map((n): Device => ({ id: n.id, kind: "proxmox", name: n.name, model: `Proxmox VE ${n.version}`, ip: "", mac: "", online: n.online, parentId: null, ports: [virt("nic0", "nic0"), virt("br0", "vmbr0")].map((p, i) => (i ? p : { ...p, media: "rj45" as const })), cpu: n.cpu, mem: (n.memUsed / n.memTotal) * 100, rackU: 2 })),
@@ -379,7 +415,7 @@ async function proxmoxCollect(conn: Conn): Promise<Part> {
     const a = `n-${conn.id}-${g.node}`, up = g.status === "running";
     return { id: `${a}:br0--${g.id}:net0`, a: { device: a, port: "br0" }, b: { device: g.id, port: "net0" }, media: "virtual", speed: 10_000, up, health: up ? "ok" : "down", poeW: 0, vlan: null, downBps: 0, upBps: 0, patchPort: null, note: "", manual: false };
   });
-  return { nodes, guests, devices, cables, updates };
+  return { nodes, guests, backupJobs, replication, devices, cables, updates };
 }
 
 // ----------------------------------------------------------------- Docker
@@ -511,6 +547,11 @@ export async function testConnection(c: Conn): Promise<string> {
 }
 
 export const live = {
+  /** Measurements that Proxmox keeps itself, for one node or guest. */
+  async proxmoxHistory(c: Conn, node: string, guest: { type: "vm" | "lxc"; vmid: number } | null, range: HistoryRange) {
+    const [span, timeframe] = HISTORY[range], at = `/nodes/${encodeURIComponent(node)}${guest ? `/${guest.type === "vm" ? "qemu" : "lxc"}/${guest.vmid}` : ""}`;
+    return historyPoints(await pve(c).get(`${at}/rrddata?timeframe=${timeframe}&cf=AVERAGE`), Date.now() - span);
+  },
   unifiCmd: (c: Conn, mgr: string, body: unknown) => uf(c).post(`cmd/${mgr}`, body),
   proxmoxPower: (c: Conn, node: string, type: "vm" | "lxc", vmid: number, op: "start" | "stop" | "reboot") =>
     pve(c).post(`/nodes/${encodeURIComponent(node)}/${type === "vm" ? "qemu" : "lxc"}/${vmid}/status/${op === "stop" ? "shutdown" : op}`),

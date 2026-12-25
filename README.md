@@ -16,7 +16,8 @@ It starts with a simulated home lab, so you can try every screen before connecti
 - **Topology**: hardware drawn port by port, with cables that move faster as traffic rises. Color by speed, PoE, VLAN or health. Hierarchy, rack with patch panel, or a canvas you arrange yourself. A separate Proxmox map shows nodes, guests, storage and what each one is connected to. Wallboard mode for a TV.
 - **Ports**: speed, PoE draw, VLANs, errors, connected device and live traffic. Cycle PoE, label ports, record patch panel runs.
 - **Security**: new-device detection, known-device list, IDS and firewall events, duplicate-IP (ARP spoofing) warnings, one-click block.
-- **Servers**: Proxmox nodes, VMs, LXCs, storage, ZFS and backups; several Docker hosts with logs and controls; ping, web and TCP checks for everything else.
+- **Proxmox**: every node, VM and LXC with live usage, history charts, storage, disk health, replication and backups.
+- **Docker and checks**: several Docker hosts with logs and controls; ping, web and TCP checks for everything else.
 - **Updates**: Proxmox packages, Docker images and UniFi firmware, sorted by severity. Mark as reviewed or mute a version.
 - **MCP server** at `/api/mcp` with scoped tokens, IP allowlists and a switch per tool.
 - **AI assistant**: Anthropic, OpenAI, Gemini, or Ollama for fully local use. Network changes need a click on an approval card.

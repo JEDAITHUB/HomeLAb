@@ -5,6 +5,7 @@ import { useState } from "react";
 import { act, change, fmtAgo, fmtBps, fmtBytes, fmtDuration, send, useSession, useSnapshot, type Live } from "@/lib/client";
 import { ClientIcon } from "@/components/icons";
 import { MetricsChart } from "@/components/metrics-chart";
+import { CheckStatus } from "@/components/settings/checks-tab";
 import { Badge, Button, Card, Loading, Meter, Row, severityTone, Status, Table } from "@/components/ui";
 
 export default function Dashboard() {
@@ -18,7 +19,7 @@ export default function Dashboard() {
         <MetricsChart />
         <div className="grid gap-4 xl:grid-cols-2">
           <TopClients s={data} />
-          <div className="space-y-4"><TopSites s={data} /><WifiHealth s={data} /></div>
+          <div className="space-y-4"><TopSites s={data} /><WifiHealth s={data} />{!!data.services.length && <Checks s={data} />}</div>
         </div>
       </div>
     </div>
@@ -123,6 +124,16 @@ function TopSites({ s }: { s: Live }) {
           <ul className="space-y-1.5">{top.map(([d, v]) => <li key={d} className="flex items-center justify-between gap-2"><span className="min-w-0 truncate">{d}</span><span className="flex items-center gap-2 tabular-nums text-muted">{v.blocked && <Badge tone="bad">Blocked</Badge>}{v.n}</span></li>)}</ul>
         </div>
       </div>
+    </Card>
+  );
+}
+
+function Checks({ s }: { s: Live }) {
+  return (
+    <Card title="Checks" flush>
+      <Table head={["Name", "Status", "Response", "Last checked"]}>
+        {s.services.map((c) => <tr key={c.id}><td className="font-medium">{c.name}</td><td><CheckStatus c={c} /></td><td className="tabular-nums">{c.latencyMs === null ? "–" : `${c.latencyMs.toFixed(0)} ms`}</td><td>{fmtAgo(c.checkedAt)}</td></tr>)}
+      </Table>
     </Card>
   );
 }

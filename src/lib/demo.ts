@@ -1,8 +1,9 @@
 // Demo data: a believable home lab that changes over time and reacts to actions.
 // All names and addresses are fictional.
 import type { ActionArgs, ActionName } from "./actions";
+import { HISTORY, type HistoryRange } from "./proxmox";
 import type {
-  AppUsage, Cable, Client, Container, Device, DeviceKind, DnsEvent, Guest, Port, PortMedia, PveNode,
+  AppUsage, Cable, Client, Container, Device, DeviceKind, DnsEvent, Guest, HistoryPoint, Port, PortMedia, PveNode,
   SecurityEvent, Snapshot, Update,
 } from "./types";
 
@@ -110,6 +111,17 @@ const UPDATES: Update[] = [
   { id: "app:ha", category: "app", target: "home-assistant", name: "Home Assistant Core", current: "2026.11.2", available: "2026.12.1", severity: "major", notesUrl: "https://www.home-assistant.io/blog/" },
 ];
 
+const DEMO_TAGS: Record<number, string[]> = { 100: ["docker", "prod"], 101: ["prod"], 102: ["dns", "prod"], 103: ["media"], 201: ["database"], 203: ["test"] };
+
+/** Made-up history for one node or guest. */
+export function demoHistory(id: string, range: HistoryRange): HistoryPoint[] {
+  const span = HISTORY[range][0], n = 90, end = Date.now(), seed = [...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 97, period = span / 9000;
+  return Array.from({ length: n }, (_, i) => {
+    const t = end - span + ((i + 1) / n) * span, w = (k: number) => wave(seed + k, t, period);
+    return { t, cpu: 5 + 45 * w(1), mem: 40 + 25 * w(2), netIn: 60 * M * w(3) ** 2, netOut: 20 * M * w(4) ** 2, diskRead: id.startsWith("g") ? 9 * M * w(5) ** 3 : null, diskWrite: id.startsWith("g") ? 6 * M * w(6) ** 2 : null };
+  });
+}
+
 export class DemoLab {
   private bootedAt = Date.now() - 41 * 86_400_000;
   private devices: Device[];
@@ -142,6 +154,7 @@ export class DemoLab {
       id: `g${vmid}`, vmid, name, type, mac: this.dev(`g${vmid}`).mac, bridge: "vmbr0", vlan: Number(ip.split(".")[2]), disks: type === "vm" && vmid !== 101 ? ["local-zfs", "tank"] : ["local-zfs"],
       netInBps: 0, netOutBps: 0, diskReadBps: 0, diskWriteBps: 0, node: node === "pve1" ? "pve-01" : "pve-02", status: running ? "running" : "stopped", ip, cpu: 0, cores,
       memUsed: running ? mem * GB * 0.6 : 0, memTotal: mem * GB, uptimeS: running ? 86400 * (3 + (vmid % 17)) : 0,
+      tags: DEMO_TAGS[vmid] ?? [], diskUsed: null, diskTotal: (type === "vm" ? 64 : 16) * GB, filesystems: [],
       lastBackup: vmid === 203 ? null : { at: ago(60 * (7 + (vmid % 5))), ok: vmid !== 201 },
     }));
     this.containers = CONTAINERS.map(([hostId, name, image, stack, ports, cpu, mem, health]) => ({
@@ -300,7 +313,8 @@ export class DemoLab {
         id, name: d.name, online: d.online, cpu, cores: 16, memUsed, memTotal, load: [cpu / 8, cpu / 9, cpu / 10],
         uptimeS: Math.floor((now - this.bootedAt) / 1000) - i * 700_000, netInBps: up.downBps, netOutBps: up.upBps,
         cpuTempC: 48 + 14 * wave(50 + i, now, 120), nvmeTempC: 41 + 6 * wave(60 + i, now, 240), version: "8.4.1",
-        ip: d.ip, cluster: "homelab", bridges: [{ name: "vmbr0", cidr: `${d.ip}/24`, gateway: "192.168.10.1" }], disks: [{ type: "nvme", healthy: true }, { type: "nvme", healthy: true }],
+        ip: d.ip, cluster: "homelab", bridges: [{ name: "vmbr0", cidr: `${d.ip}/24`, gateway: "192.168.10.1" }], webUrl: `https://${d.ip}:8006`, rootUsed: (31 + i * 20) * GB, rootTotal: 100 * GB,
+        disks: [{ type: "nvme", healthy: true, model: "Example NVMe 2TB", size: 2 * TB, wear: 4 + i * 9 }, { type: "nvme", healthy: true, model: "Example NVMe 2TB", size: 2 * TB, wear: 6 + i * 9 }],
         storage: [
           { name: "local-zfs", type: "zfspool", used: (0.9 + i * 0.3) * TB, total: 2 * TB, shared: false },
           { name: "tank", type: "zfspool", used: (6.1 - i * 2) * TB, total: 8 * TB, shared: false },
@@ -316,6 +330,9 @@ export class DemoLab {
       if (on) g.uptimeS += dt; else g.uptimeS = 0;
       const link = this.cables.find((c) => c.b.device === g.id)!;
       g.netInBps = link.downBps; g.netOutBps = link.upBps;
+      const agent = g.type === "vm" && g.vmid !== 101; // Home Assistant shows a VM without a guest agent
+      g.diskUsed = on && (g.type === "lxc" || agent) ? g.diskTotal * (0.25 + 0.12 * (i % 5)) : null;
+      g.filesystems = on && agent ? [{ mount: "/", used: g.diskUsed! * 0.98, total: g.diskTotal * 0.98 }, { mount: "/boot", used: g.diskUsed! * 0.02, total: g.diskTotal * 0.02 }] : [];
       g.diskReadBps = on ? g.cpu * 40_000 : 0; g.diskWriteBps = on ? g.cpu * 25_000 : 0;
       const d = this.dev(g.id); d.cpu = g.cpu; d.mem = (g.memUsed / g.memTotal) * 100;
     });
@@ -354,6 +371,8 @@ export class DemoLab {
         { band: "5" as const, clients: wifiClients("5"), quality: 92, channels: "36, 100, 149", utilization: 23 },
         { band: "6" as const, clients: wifiClients("6"), quality: 98, channels: "37", utilization: 6 },
       ],
+      backupJobs: [{ id: "nightly", schedule: "02:30", storage: "vault-nfs", guests: "All except 203", enabled: true, nextRun: new Date(Math.ceil((now - 9e6) / 86_400_000) * 86_400_000 + 9e6).toISOString() }],
+      replication: [{ id: "201-0", vmid: 201, source: "pve-02", target: "pve-01", schedule: "*/15", enabled: true, lastSync: new Date(Math.floor(now / 900_000) * 900_000).toISOString(), nextSync: new Date(Math.ceil(now / 900_000) * 900_000).toISOString(), error: "" }],
       nodes, guests: this.guests, containers: this.containers,
       dockerHosts: [
         { id: "dvm", name: "docker-vm", address: "192.168.10.30", online: onlineGuest.has("g100"), version: "28.1", images: 14, volumes: 11, guestId: "g100" },

@@ -6,6 +6,7 @@ import { decrypt, encrypt, parseKey } from "@/lib/crypto";
 import { DemoLab } from "@/lib/demo";
 import { alarmKind, demuxDockerLog, explainError, logEvent, nameThreats } from "@/lib/integrations";
 import { guestHardware, linkSystems, rate } from "@/lib/link";
+import { backupResults, filesystems, hasAgent, historyPoints, splitTags } from "@/lib/proxmox";
 import { ipAllowed, rateCount, rateHit, validateIpList } from "@/lib/net";
 import { categorize, groupThreats } from "@/lib/threats";
 import { totpAt, verifyTotp } from "@/lib/totp";
@@ -130,6 +131,25 @@ describe("version", () => {
   });
   it("reads headings and their lines", () => {
     expect(parseChangelog("# Title\r\n- stray\r\n## 1.2.3 - 2026-01-31\r\n\r\n- One\r\n- Two\r\n")).toEqual([{ version: "1.2.3", date: "2026-01-31", changes: ["One", "Two"] }]);
+  });
+});
+
+describe("proxmox answers", () => {
+  it("reads each guest's result from a shared backup log", () => {
+    expect(backupResults(["INFO: Starting Backup of VM 101 (lxc)", "INFO: Finished Backup of VM 101 (00:00:12)", "ERROR: Backup of VM 102 failed - job failed", "INFO: Backup job finished with errors"]))
+      .toEqual([{ vmid: 101, ok: true }, { vmid: 102, ok: false }]);
+  });
+  it("counts each disk of a VM once", () => {
+    const f = (name: string, mountpoint: string, type: string, used: number, total: number) => ({ name, mountpoint, type, "used-bytes": used, "total-bytes": total });
+    expect(filesystems([f("sda1", "/var/lib/x", "ext4", 5, 10), f("sda1", "/", "ext4", 5, 10), f("loop0", "/snap", "squashfs", 9, 9), { name: "sdb", mountpoint: "/x", type: "ext4" }])).toEqual([{ mount: "/", used: 5, total: 10 }]);
+    expect(filesystems(undefined)).toEqual([]);
+  });
+  it("knows when a guest agent is on, and splits tags", () => {
+    expect(["1", "enabled=1,fstrim_cloned_disks=1", 1, "0", "enabled=0", undefined].map((agent) => hasAgent({ agent }))).toEqual([true, true, true, false, false, false]);
+    expect([splitTags("a;b"), splitTags(undefined)]).toEqual([["a", "b"], []]);
+  });
+  it("keeps only the asked period, and skips gaps", () => {
+    expect(historyPoints([{ time: 1, cpu: 1 }, { time: 10 }, { time: 10, cpu: 0.5, memused: 1, memtotal: 2, netin: 1 }], 5000)).toEqual([{ t: 10_000, cpu: 50, mem: 50, netIn: 8, netOut: null, diskRead: null, diskWrite: null }]);
   });
 });
 

@@ -2,6 +2,16 @@
 
 What changed in each version, newest first. HomeLab shows its version and this list in Settings > General.
 
+## 0.7.0 - 2026-12-25
+
+- Servers is now called Proxmox and shows only Proxmox. It has four tabs: Overview, Storage, Replication and Backups.
+- Overview lists every node, and every VM and container under its node, with bars for CPU, memory and disk, plus uptime, last backup, tags, network and disk activity.
+- Search, filter by type, status, node or tag, and click a column to sort.
+- Click a machine to see its details and charts for the last 1 hour, 12 hours, 24 hours or 7 days. Start, stop and reboot are there too.
+- Last backups are found even when one backup job covers several machines. Before, only recent backups of a single machine were seen.
+- Storage lists every storage once, with disk health and wear. Backups lists your jobs and the machines without a backup.
+- Checks for other servers moved to Settings > Checks, and their results show on the Dashboard.
+
 ## 0.6.0 - 2026-12-25
 
 - Topology has a switch at the top: Everything, UniFi or Proxmox. Your choice is remembered in that browser.

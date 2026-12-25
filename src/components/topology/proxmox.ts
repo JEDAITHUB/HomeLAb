@@ -38,7 +38,7 @@ export function problems(s: Live): Map<string, string[]> {
     add(n.id, !n.online && "Offline", memory(pct(n.memUsed, n.memTotal)), n.cpu >= 90 && `CPU ${Math.round(n.cpu)}%`, ...n.zfs.map((z) => z.health !== "ONLINE" && `ZFS ${z.name}: ${z.health}`), n.disks.some((d) => !d.healthy) && "A disk is failing");
     for (const d of n.storage) { const id = storageId(n, d.name, d.shared); if (pct(d.used, d.total) >= 85 && !out.has(id)) add(id, `${Math.round(pct(d.used, d.total))}% full`); }
   }
-  for (const g of s.guests) if (g.status === "running") add(g.id, memory(pct(g.memUsed, g.memTotal)), g.cpu >= 95 && `CPU ${Math.round(g.cpu)}%`, g.lastBackup && !g.lastBackup.ok && "Last backup failed");
+  for (const g of s.guests) if (g.status === "running") add(g.id, memory(pct(g.memUsed, g.memTotal)), g.cpu >= 95 && `CPU ${Math.round(g.cpu)}%`, g.diskUsed !== null && pct(g.diskUsed, g.diskTotal) >= 90 && `Disk ${Math.round(pct(g.diskUsed, g.diskTotal))}% full`, g.lastBackup && !g.lastBackup.ok && "Last backup failed");
   for (const c of s.containers) add(c.id, c.status === "restarting" && "Restarting", c.health === "unhealthy" && "Unhealthy");
   for (const h of s.dockerHosts) add(h.id, !h.online && "Offline");
   for (const c of s.services) add(`ck:${c.id}`, c.status === "down" && `Down: ${c.detail}`);
