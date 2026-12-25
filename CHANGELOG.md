@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. HomeLab shows its version and this list in Settings > General.
 
+## 0.7.1 - 2026-12-25
+
+- The automatic tests on GitHub use current versions of GitHub's own steps, because Node 20 was retired there. The app itself is unchanged.
+
 ## 0.7.0 - 2026-12-25
 
 - Servers is now called Proxmox and shows only Proxmox. It has four tabs: Overview, Storage, Replication and Backups.
